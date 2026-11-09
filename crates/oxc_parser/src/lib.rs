@@ -339,6 +339,7 @@ pub struct Parser<'a, C: ParserConfig = NoTokensParserConfig> {
     source_type: SourceType,
     options: ParseOptions,
     config: C,
+    start: u32,
 }
 
 impl<'a> Parser<'a> {
@@ -353,7 +354,14 @@ impl<'a> Parser<'a> {
     /// - `source_type`: Source type (e.g. JavaScript, TypeScript, JSX, ESM Module, Script)
     pub fn new(allocator: &'a Allocator, source_text: &'a str, source_type: SourceType) -> Self {
         let options = ParseOptions::default();
-        Self { allocator, source_text, source_type, options, config: NoTokensParserConfig }
+        Self {
+            allocator,
+            source_text,
+            source_type,
+            options,
+            config: NoTokensParserConfig,
+            start: 0,
+        }
     }
 }
 
@@ -376,7 +384,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             source_type: self.source_type,
             options: self.options,
             config,
+            start: self.start,
         }
+    }
+
+    /// Start parsing at byte offset `start` of the source text.
+    ///
+    /// [`Parser::parse`] then reads `source_text[start..]` as the program, and spans are offsets
+    /// into the whole source text. A language that embeds scripts (such as a `<script>` element)
+    /// can pass the text up to the end of the script and parse it in place.
+    ///
+    /// # Panics
+    /// When parsing, if `start` is past the end of the source text or not on a character
+    /// boundary.
+    #[must_use]
+    pub fn with_start(mut self, start: u32) -> Self {
+        self.start = start;
+        self
     }
 
     /// Main entry point
@@ -387,9 +411,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// See the [module-level documentation](crate) for examples and more information.
     #[inline]
     pub fn parse(self) -> ParserReturn<'a> {
-        let Self { allocator, source_text, source_type, options, config } = self;
+        let Self { allocator, source_text, source_type, options, config, start } = self;
         match ValidSource::from_str(source_text, source_type, allocator) {
-            Ok(source) => Source::parse_valid_source(source, options, config),
+            Ok(source) => Source::parse_valid_source(source, options, config, start),
             Err(error) => invalid_parser_return(error, source_type, allocator),
         }
     }
@@ -418,7 +442,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// If the source code being parsed has syntax errors.
     #[inline]
     pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
-        self.parse_expression_from(0, true).map(|(expression, _)| expression)
+        let start = self.start;
+        self.parse_expression_from(start, true).map(|(expression, _)| expression)
     }
 
     /// Parse a single [`Expression`] that starts at byte offset `start` of the source text,
@@ -509,7 +534,7 @@ impl<'a> Source<'a> {
         let allocator = self.allocator();
         let source_type = self.source_type();
         match ValidSource::new(self) {
-            Ok(source) => Self::parse_valid_source(source, options, config),
+            Ok(source) => Self::parse_valid_source(source, options, config, 0),
             Err(error) => invalid_parser_return(error, source_type, allocator),
         }
     }
@@ -546,34 +571,44 @@ impl<'a> Source<'a> {
         source: ValidSource<'a>,
         options: ParseOptions,
         config: C,
+        start: u32,
     ) -> ParserReturn<'a> {
         let config_any: &dyn Any = &config;
         if config_any.is::<NoTokensParserConfig>() {
             #[inline(never)]
-            fn parse(source: ValidSource<'_>, options: ParseOptions) -> ParserReturn<'_> {
-                ParserImpl::parse(source, options, NoTokensParserConfig)
+            fn parse(
+                source: ValidSource<'_>,
+                options: ParseOptions,
+                start: u32,
+            ) -> ParserReturn<'_> {
+                ParserImpl::parse(source, options, NoTokensParserConfig, start)
             }
-            parse(source, options)
+            parse(source, options, start)
         } else if config_any.is::<TokensParserConfig>() {
             #[inline(never)]
-            fn parse(source: ValidSource<'_>, options: ParseOptions) -> ParserReturn<'_> {
-                ParserImpl::parse(source, options, TokensParserConfig)
+            fn parse(
+                source: ValidSource<'_>,
+                options: ParseOptions,
+                start: u32,
+            ) -> ParserReturn<'_> {
+                ParserImpl::parse(source, options, TokensParserConfig, start)
             }
-            parse(source, options)
+            parse(source, options, start)
         } else if let Some(&config) = config_any.downcast_ref::<RuntimeParserConfig>() {
             #[inline(never)]
             fn parse(
                 source: ValidSource<'_>,
                 options: ParseOptions,
                 config: RuntimeParserConfig,
+                start: u32,
             ) -> ParserReturn<'_> {
-                ParserImpl::parse(source, options, config)
+                ParserImpl::parse(source, options, config, start)
             }
-            parse(source, options, config)
+            parse(source, options, config, start)
         } else {
             // User-defined `ParserConfig`. Generic codegen here, monomorphized per consuming crate.
             // Users using custom configs would need to perform the monomorphization themselves.
-            ParserImpl::parse(source, options, config)
+            ParserImpl::parse(source, options, config, start)
         }
     }
 
@@ -799,7 +834,14 @@ impl<'a> Source<'a> {
                 start: u32,
                 whole: bool,
             ) -> Result<(Expression<'_>, u32), Diagnostics> {
-                ParserImpl::parse_expression(source, options, NoTokensParserConfig, None, start, whole)
+                ParserImpl::parse_expression(
+                    source,
+                    options,
+                    NoTokensParserConfig,
+                    None,
+                    start,
+                    whole,
+                )
             }
             parse(source, options, start, whole)
         } else if config_any.is::<TokensParserConfig>() {
@@ -810,7 +852,14 @@ impl<'a> Source<'a> {
                 start: u32,
                 whole: bool,
             ) -> Result<(Expression<'_>, u32), Diagnostics> {
-                ParserImpl::parse_expression(source, options, TokensParserConfig, None, start, whole)
+                ParserImpl::parse_expression(
+                    source,
+                    options,
+                    TokensParserConfig,
+                    None,
+                    start,
+                    whole,
+                )
             }
             parse(source, options, start, whole)
         } else if let Some(&config) = config_any.downcast_ref::<RuntimeParserConfig>() {
@@ -926,7 +975,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     ///
     /// Returns an empty `Program` on unrecoverable error,
     /// Recoverable errors are stored inside `errors`.
-    fn parse(source: ValidSource<'a>, options: ParseOptions, config: C) -> ParserReturn<'a> {
+    fn parse(
+        source: ValidSource<'a>,
+        options: ParseOptions,
+        config: C,
+        start: u32,
+    ) -> ParserReturn<'a> {
         #[cfg(debug_assertions)]
         let source_region = check_pointers::SourceRegion::new(&source);
 
@@ -938,7 +992,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // Passing it by value into a 2nd closure would copy the whole `ParserImpl`, which is large.
         let ret = BrandOrigin::scope_within(|brand_origin, brand_scope: BrandScope<'_, 'a>| {
             // `source` is shortened from `'a` to `'brand` here
-            let ret = ParserImpl::parse_impl(source, options, config, brand_origin);
+            let ret = ParserImpl::parse_impl(source, options, config, brand_origin, start);
 
             // Change lifetime of the output from `'brand` back to `'a`
             brand_scope.extend_lifetime::<ParserReturn>(ret)
@@ -962,10 +1016,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         options: ParseOptions,
         config: C,
         brand_origin: BrandOrigin<'a>,
+        start: u32,
     ) -> ParserReturn<'a> {
         let mut parser = Self::new(source, options, config, brand_origin);
 
-        let mut program = parser.parse_program();
+        let mut program = parser.parse_program(start);
         let mut has_fatal_error = false;
 
         if let Some(fatal_error) = parser.fatal_error.take() {
@@ -1159,17 +1214,22 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     }
 
     #[expect(clippy::cast_possible_truncation)]
-    fn parse_program(&mut self) -> Program<'a> {
+    fn parse_program(&mut self, start: u32) -> Program<'a> {
         // Initialize by moving onto the first token.
-        // Checks for hashbang comment.
-        self.token = self.lexer.first_token();
+        // Checks for hashbang comment, which can only start the source text.
+        self.token = if start == 0 {
+            self.lexer.first_token()
+        } else {
+            self.lexer.set_offset(start);
+            self.lexer.first_token_without_hashbang()
+        };
 
         let hashbang = self.parse_hashbang();
         self.ctx |= Context::TopLevel;
         let (directives, statements) =
             self.parse_directives_and_statements(StatementContext::Program);
 
-        let span = Span::new(0, self.source_text.len() as u32);
+        let span = Span::new(start, self.source_text.len() as u32);
         Program::new(
             span,
             self.source_type,
@@ -1322,6 +1382,32 @@ mod test {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn with_start_parses_a_program_in_place() {
+        // `<script lang="ts">` ends at byte 26, `</script>` starts at byte 52.
+        let source = "<p>x</p><script lang=\"ts\">let a: number = 1; // one\n</script>";
+        let (start, end) = (26, 52);
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, &source[..end as usize], SourceType::ts())
+            .with_start(start)
+            .parse();
+        assert!(ret.diagnostics.is_empty(), "{:?}", ret.diagnostics);
+        assert_eq!((ret.program.span.start, ret.program.span.end), (start, end));
+        let text = |span: Span| &source[span.start as usize..span.end as usize];
+        assert_eq!(text(ret.program.body[0].span()), "let a: number = 1;");
+        assert_eq!(text(ret.program.comments[0].span), "// one");
+    }
+
+    #[test]
+    fn with_start_reaches_parse_expression() {
+        let allocator = Allocator::default();
+        let expr = Parser::new(&allocator, "<p>{a + b", SourceType::default())
+            .with_start(4)
+            .parse_expression()
+            .unwrap();
+        assert_eq!((expr.span().start, expr.span().end), (4, 9));
     }
 
     #[test]

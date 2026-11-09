@@ -418,9 +418,48 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// If the source code being parsed has syntax errors.
     #[inline]
     pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
+        self.parse_expression_from(0, true).map(|(expression, _)| expression)
+    }
+
+    /// Parse a single [`Expression`] that starts at byte offset `start` of the source text,
+    /// and stop where it ends, like acorn's `parseExpressionAt`.
+    ///
+    /// Returns the expression and the byte offset where it ends. The text after the
+    /// expression is not parsed, but the token right after it is read. Spans are offsets
+    /// into the whole source text, so a language that embeds expressions (such as a
+    /// template) can parse each one in place.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use oxc_allocator::Allocator;
+    /// use oxc_parser::Parser;
+    /// use oxc_span::{GetSpan, SourceType};
+    ///
+    /// let src = "<p>{a + b}</p>";
+    /// let allocator = Allocator::new();
+    /// let (expr, end) =
+    ///     Parser::new(&allocator, src, SourceType::default()).parse_expression_at(4).unwrap();
+    /// assert_eq!((expr.span().start, expr.span().end, end), (4, 9, 9));
+    /// ```
+    ///
+    /// # Errors
+    /// If the expression has syntax errors.
+    ///
+    /// # Panics
+    /// If `start` is past the end of the source text or not on a character boundary.
+    pub fn parse_expression_at(self, start: u32) -> Result<(Expression<'a>, u32), Diagnostics> {
+        self.parse_expression_from(start, false)
+    }
+
+    fn parse_expression_from(
+        self,
+        start: u32,
+        whole: bool,
+    ) -> Result<(Expression<'a>, u32), Diagnostics> {
         let source = ValidSource::from_str(self.source_text, self.source_type, self.allocator)
             .map_err(ParserDiagnostic::into_diagnostic)?;
-        Source::parse_expression_valid_source(source, self.options, self.config)
+        Source::parse_expression_valid_source(source, self.options, self.config, start, whole)
     }
 }
 
@@ -698,7 +737,10 @@ impl<'a> Source<'a> {
             ParseOptions::default(),
             NoTokensParserConfig,
             Some(next_node_id),
+            0,
+            true,
         )
+        .map(|(expression, _)| expression)
     }
 
     /// Parse this [`Source`] as a single [`Expression`], with the provided [`ParseOptions`].
@@ -728,11 +770,13 @@ impl<'a> Source<'a> {
         config: C,
     ) -> Result<Expression<'a>, Diagnostics> {
         let source = ValidSource::new(self).map_err(ParserDiagnostic::into_diagnostic)?;
-        Self::parse_expression_valid_source(source, options, config)
+        Self::parse_expression_valid_source(source, options, config, 0, true)
+            .map(|(expression, _)| expression)
     }
 
-    /// Parse a [`ValidSource`] as a single [`Expression`], with the provided [`ParseOptions`]
-    /// and [`ParserConfig`].
+    /// Parse a [`ValidSource`] as a single [`Expression`] that starts at byte offset `start`,
+    /// with the provided [`ParseOptions`] and [`ParserConfig`]. With `whole`, the expression
+    /// must reach the end of the source. Returns the expression and the offset where it ends.
     ///
     /// [`Source::parse_expression_with_config`] and [`Parser::parse_expression`] both call this.
     //
@@ -743,38 +787,46 @@ impl<'a> Source<'a> {
         source: ValidSource<'a>,
         options: ParseOptions,
         config: C,
-    ) -> Result<Expression<'a>, Diagnostics> {
+        start: u32,
+        whole: bool,
+    ) -> Result<(Expression<'a>, u32), Diagnostics> {
         let config_any: &dyn Any = &config;
         if config_any.is::<NoTokensParserConfig>() {
             #[inline(never)]
             fn parse(
                 source: ValidSource<'_>,
                 options: ParseOptions,
-            ) -> Result<Expression<'_>, Diagnostics> {
-                ParserImpl::parse_expression(source, options, NoTokensParserConfig, None)
+                start: u32,
+                whole: bool,
+            ) -> Result<(Expression<'_>, u32), Diagnostics> {
+                ParserImpl::parse_expression(source, options, NoTokensParserConfig, None, start, whole)
             }
-            parse(source, options)
+            parse(source, options, start, whole)
         } else if config_any.is::<TokensParserConfig>() {
             #[inline(never)]
             fn parse(
                 source: ValidSource<'_>,
                 options: ParseOptions,
-            ) -> Result<Expression<'_>, Diagnostics> {
-                ParserImpl::parse_expression(source, options, TokensParserConfig, None)
+                start: u32,
+                whole: bool,
+            ) -> Result<(Expression<'_>, u32), Diagnostics> {
+                ParserImpl::parse_expression(source, options, TokensParserConfig, None, start, whole)
             }
-            parse(source, options)
+            parse(source, options, start, whole)
         } else if let Some(&config) = config_any.downcast_ref::<RuntimeParserConfig>() {
             #[inline(never)]
             fn parse(
                 source: ValidSource<'_>,
                 options: ParseOptions,
                 config: RuntimeParserConfig,
-            ) -> Result<Expression<'_>, Diagnostics> {
-                ParserImpl::parse_expression(source, options, config, None)
+                start: u32,
+                whole: bool,
+            ) -> Result<(Expression<'_>, u32), Diagnostics> {
+                ParserImpl::parse_expression(source, options, config, None, start, whole)
             }
-            parse(source, options, config)
+            parse(source, options, config, start, whole)
         } else {
-            ParserImpl::parse_expression(source, options, config, None)
+            ParserImpl::parse_expression(source, options, config, None, start, whole)
         }
     }
 }
@@ -1012,11 +1064,13 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         options: ParseOptions,
         config: C,
         next_node_id: Option<NodeIdCounter<'_>>,
-    ) -> Result<Expression<'a>, Diagnostics> {
-        /// Wrapper around `Result<Expression<'a>, Diagnostics>`.
+        start: u32,
+        whole: bool,
+    ) -> Result<(Expression<'a>, u32), Diagnostics> {
+        /// Wrapper around `Result<(Expression<'a>, u32), Diagnostics>`.
         /// `Result<T, E>` is only [`Unbranded`] if `T` and `E` are. `Expression` and `Diagnostics`
         /// are from other crates, so this crate can't implement `Unbranded` for them.
-        struct ExpressionParserReturn<'a>(Result<Expression<'a>, Diagnostics>);
+        struct ExpressionParserReturn<'a>(Result<(Expression<'a>, u32), Diagnostics>);
 
         // SAFETY: `ExpressionParserReturn` meets `Unbranded`'s contract.
         // `Expression` and `Diagnostics` don't name `BrandOrigin` or `Brand`,
@@ -1037,6 +1091,8 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 config,
                 brand_origin,
                 next_node_id,
+                start,
+                whole,
             );
 
             // Change lifetime of the output from `'brand` back to `'a`
@@ -1045,14 +1101,15 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         // Check every pointer in the output points into the arena or the source text
         #[cfg(debug_assertions)]
-        if let Ok(expression) = &ret {
+        if let Ok((expression, _)) = &ret {
             source_region.check_expression(expression);
         }
 
         ret
     }
 
-    /// Parse `source` as a single expression.
+    /// Parse `source` as a single expression, from byte offset `start`. With `whole`, it must
+    /// reach the end of the source text. Returns the expression and the offset where it ends.
     ///
     /// `brand_origin` is for the `LexerSource` in the `ParserImpl`'s [`Lexer`] (see [`brands`]).
     ///
@@ -1063,16 +1120,22 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         config: C,
         brand_origin: BrandOrigin<'a>,
         next_node_id: Option<NodeIdCounter<'_>>,
-    ) -> Result<Expression<'a>, Diagnostics> {
+        start: u32,
+        whole: bool,
+    ) -> Result<(Expression<'a>, u32), Diagnostics> {
         let mut parser = Self::new(source, options, config, brand_origin);
         if let Some(counter) = next_node_id {
             parser.ast.next_node_id.set(counter.get());
+        }
+        if start != 0 {
+            parser.lexer.set_offset(start);
         }
 
         // Initialize by moving onto the first token
         parser.token = parser.lexer.first_token_without_hashbang();
         let expr = parser.parse_expr();
-        if !parser.at(Kind::Eof) {
+        let end = parser.prev_token_end;
+        if whole && !parser.at(Kind::Eof) {
             parser.set_unexpected();
         }
         if let Some(FatalError { error, .. }) = parser.fatal_error.take() {
@@ -1092,7 +1155,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         if let Some(counter) = next_node_id {
             counter.set(parser.ast.next_node_id.get());
         }
-        Ok(expr)
+        Ok((expr, end))
     }
 
     #[expect(clippy::cast_possible_truncation)]
@@ -1234,6 +1297,45 @@ mod test {
         assert!(ret.program.is_empty());
         assert!(ret.diagnostics.is_empty());
         assert!(!ret.is_flow_language);
+    }
+
+    #[test]
+    fn parse_expression_at_stops_where_the_expression_ends() {
+        let cases = [
+            ("<p>{a + b}</p>", 4, SourceType::default(), (4, 9)),
+            ("{#if ok}", 5, SourceType::default(), (5, 7)),
+            ("{`${x}`}", 1, SourceType::default(), (1, 7)),
+            ("{/}/.test(s)}", 1, SourceType::default(), (1, 12)),
+            ("{({ a: 1 }).a}", 1, SourceType::default(), (1, 13)),
+            ("{x as T}", 1, SourceType::ts(), (1, 7)),
+            ("<p>{ü}</p>", 4, SourceType::default(), (4, 6)),
+            ("a + b", 0, SourceType::default(), (0, 5)),
+        ];
+        for (source, start, source_type, (expr_start, end)) in cases {
+            let allocator = Allocator::default();
+            let (expr, expr_end) = Parser::new(&allocator, source, source_type)
+                .parse_expression_at(start)
+                .unwrap_or_else(|errors| panic!("{source}: {errors:?}"));
+            assert_eq!(
+                (expr.span().start, expr.span().end, expr_end),
+                (expr_start, end, end),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_expression_at_reports_errors_in_the_expression() {
+        let allocator = Allocator::default();
+        let result = Parser::new(&allocator, "{a +}", SourceType::default()).parse_expression_at(1);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    #[should_panic(expected = "not a character boundary")]
+    fn parse_expression_at_rejects_an_offset_inside_a_character() {
+        let allocator = Allocator::default();
+        let _ = Parser::new(&allocator, "{ü}", SourceType::default()).parse_expression_at(2);
     }
 
     #[test]

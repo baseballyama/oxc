@@ -443,6 +443,7 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
         in_parens: false,
         in_jsx_braces: false,
         host_suffix: 0,
+        without_parent: false,
     };
     if let Some(&part) = request.parent_context_as::<JsInVueTemplate>() {
         // Vue: a template's `{{ }}`, a directive's value, `v-for`'s and `v-slot`'s parts, `<script generic>`

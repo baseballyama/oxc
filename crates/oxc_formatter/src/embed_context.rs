@@ -139,6 +139,9 @@ pub struct ExpressionRoot {
     /// they print as written right after the root, inside its layout (`{⏎  a: 1,⏎} as x` when it hugs),
     /// and the other fields' "after the code" is after them. Left as written when the code ends in a line comment.
     pub host_suffix: usize,
+    /// Prettier prints the expression with no parent node (prettier-plugin-svelte's `{…}`), not under a
+    /// `JsExpressionRoot`: a broken binary chain indents its lines after the first, as anywhere.
+    pub without_parent: bool,
 }
 
 /// The layout an expression prints in, inside its host's delimiters.

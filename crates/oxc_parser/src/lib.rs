@@ -102,7 +102,7 @@ pub mod lexer;
 
 use oxc_allocator::{Allocator, ArenaBox, ArenaVec, Dummy, GetAllocator};
 use oxc_ast::{
-    ast::{Comment, Expression, Program},
+    ast::{Comment, Expression, Program, Statement},
     builder::GetAstBuilder,
 };
 use oxc_data_structures::brands::{BrandOrigin, BrandScope, Unbranded};
@@ -268,6 +268,62 @@ pub struct ExpressionReturn<'a> {
     /// Tokens are only collected when tokens are enabled in [`ParserConfig`].
     /// The token after the expression is not included.
     pub tokens: ArenaVec<'a, Token>,
+}
+
+/// Return value of [`Parser::parse_statement_at`]: the statement, where it ends, and the
+/// comments and tokens read on the way.
+#[non_exhaustive]
+pub struct StatementReturn<'a> {
+    /// The parsed statement.
+    pub statement: Statement<'a>,
+
+    /// The byte offset where the statement ends.
+    pub end: u32,
+
+    /// Comments in source order, up to the token after the statement.
+    pub comments: ArenaVec<'a, Comment>,
+
+    /// The statement's tokens in source order.
+    ///
+    /// Tokens are only collected when tokens are enabled in [`ParserConfig`].
+    /// The token after the statement is not included.
+    pub tokens: ArenaVec<'a, Token>,
+}
+
+/// What [`ParserImpl::parse_part`] reads.
+#[derive(Clone, Copy)]
+enum Entry {
+    /// An expression; with `whole`, it must reach the end of the source text.
+    Expression {
+        whole: bool,
+    },
+    Statement,
+}
+
+/// The node [`ParserImpl::parse_part`] read.
+enum Part<'a> {
+    Expression(Expression<'a>),
+    Statement(Statement<'a>),
+}
+
+/// Return value of [`ParserImpl::parse_part`].
+struct PartReturn<'a> {
+    part: Part<'a>,
+    end: u32,
+    comments: ArenaVec<'a, Comment>,
+    tokens: ArenaVec<'a, Token>,
+}
+
+impl<'a> PartReturn<'a> {
+    fn into_expression(self) -> ExpressionReturn<'a> {
+        let Part::Expression(expression) = self.part else { unreachable!("read an expression") };
+        ExpressionReturn { expression, end: self.end, comments: self.comments, tokens: self.tokens }
+    }
+
+    fn into_statement(self) -> StatementReturn<'a> {
+        let Part::Statement(statement) = self.part else { unreachable!("read a statement") };
+        StatementReturn { statement, end: self.end, comments: self.comments, tokens: self.tokens }
+    }
 }
 
 // `ParserReturn` is the output of `ParserImpl::parse`.
@@ -466,7 +522,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline]
     pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
         let start = self.start;
-        self.parse_expression_from(start, true).map(|ret| ret.expression)
+        self.parse_part_from(start, Entry::Expression { whole: true })
+            .map(|ret| ret.into_expression().expression)
     }
 
     /// Parse a single [`Expression`] that starts at byte offset `start` of the source text,
@@ -498,17 +555,44 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// # Panics
     /// If `start` is past the end of the source text or not on a character boundary.
     pub fn parse_expression_at(self, start: u32) -> Result<ExpressionReturn<'a>, Diagnostics> {
-        self.parse_expression_from(start, false)
+        self.parse_part_from(start, Entry::Expression { whole: false })
+            .map(PartReturn::into_expression)
     }
 
-    fn parse_expression_from(
-        self,
-        start: u32,
-        whole: bool,
-    ) -> Result<ExpressionReturn<'a>, Diagnostics> {
+    /// Parse a single [`Statement`] that starts at byte offset `start` of the source text,
+    /// and stop where it ends, as acorn's `parseStatement` does from a position.
+    ///
+    /// Returns the statement, the byte offset where it ends, and its comments and tokens.
+    /// A `}` after the statement ends it as a `;` would, so a template can embed a
+    /// declaration such as `{let a = 1}`.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use oxc_allocator::Allocator;
+    /// use oxc_parser::Parser;
+    /// use oxc_span::{GetSpan, SourceType};
+    ///
+    /// let src = "<p>{let a = 1, b = 2}</p>";
+    /// let allocator = Allocator::new();
+    /// let ret =
+    ///     Parser::new(&allocator, src, SourceType::default()).parse_statement_at(4).unwrap();
+    /// assert_eq!((ret.statement.span().start, ret.end), (4, 20));
+    /// ```
+    ///
+    /// # Errors
+    /// If the statement has syntax errors.
+    ///
+    /// # Panics
+    /// If `start` is past the end of the source text or not on a character boundary.
+    pub fn parse_statement_at(self, start: u32) -> Result<StatementReturn<'a>, Diagnostics> {
+        self.parse_part_from(start, Entry::Statement).map(PartReturn::into_statement)
+    }
+
+    fn parse_part_from(self, start: u32, entry: Entry) -> Result<PartReturn<'a>, Diagnostics> {
         let source = ValidSource::from_str(self.source_text, self.source_type, self.allocator)
             .map_err(ParserDiagnostic::into_diagnostic)?;
-        Source::parse_expression_valid_source(source, self.options, self.config, start, whole)
+        Source::parse_part_valid_source(source, self.options, self.config, start, entry)
     }
 }
 
@@ -576,7 +660,7 @@ impl<'a> Source<'a> {
     // copies of every parser method in the final cdylib. None of them can be deduped by COMDAT
     // (different names) or fat LTO (slightly different inlining contexts).
     //
-    // To avoid that, this method and `parse_expression_valid_source` dispatch via `Any`
+    // To avoid that, this method and `parse_part_valid_source` dispatch via `Any`
     // to a non-generic helper for each of the 3 known configs.
     //
     // - Each helper is non-generic, so it's emitted exactly once in `oxc_parser`'s rlib,
@@ -791,15 +875,15 @@ impl<'a> Source<'a> {
         next_node_id: NodeIdCounter<'_>,
     ) -> Result<Expression<'a>, Diagnostics> {
         let source = ValidSource::new(self).map_err(ParserDiagnostic::into_diagnostic)?;
-        ParserImpl::parse_expression(
+        ParserImpl::parse_part(
             source,
             ParseOptions::default(),
             NoTokensParserConfig,
             Some(next_node_id),
             0,
-            true,
+            Entry::Expression { whole: true },
         )
-        .map(|ret| ret.expression)
+        .map(|ret| ret.into_expression().expression)
     }
 
     /// Parse this [`Source`] as a single [`Expression`], with the provided [`ParseOptions`].
@@ -829,26 +913,25 @@ impl<'a> Source<'a> {
         config: C,
     ) -> Result<Expression<'a>, Diagnostics> {
         let source = ValidSource::new(self).map_err(ParserDiagnostic::into_diagnostic)?;
-        Self::parse_expression_valid_source(source, options, config, 0, true)
-            .map(|ret| ret.expression)
+        Self::parse_part_valid_source(source, options, config, 0, Entry::Expression { whole: true })
+            .map(|ret| ret.into_expression().expression)
     }
 
-    /// Parse a [`ValidSource`] as a single [`Expression`] that starts at byte offset `start`,
-    /// with the provided [`ParseOptions`] and [`ParserConfig`]. With `whole`, the expression
-    /// must reach the end of the source. Returns the expression and the offset where it ends.
+    /// Parse what `entry` names from byte offset `start` of a [`ValidSource`],
+    /// with the provided [`ParseOptions`] and [`ParserConfig`].
     ///
     /// [`Source::parse_expression_with_config`] and [`Parser::parse_expression`] both call this.
     //
     // # Implementation note
     // Dispatches via `Any`, same as `parse_valid_source` does.
     #[inline]
-    fn parse_expression_valid_source<C: ParserConfig>(
+    fn parse_part_valid_source<C: ParserConfig>(
         source: ValidSource<'a>,
         options: ParseOptions,
         config: C,
         start: u32,
-        whole: bool,
-    ) -> Result<ExpressionReturn<'a>, Diagnostics> {
+        entry: Entry,
+    ) -> Result<PartReturn<'a>, Diagnostics> {
         let config_any: &dyn Any = &config;
         if config_any.is::<NoTokensParserConfig>() {
             #[inline(never)]
@@ -856,36 +939,22 @@ impl<'a> Source<'a> {
                 source: ValidSource<'_>,
                 options: ParseOptions,
                 start: u32,
-                whole: bool,
-            ) -> Result<ExpressionReturn<'_>, Diagnostics> {
-                ParserImpl::parse_expression(
-                    source,
-                    options,
-                    NoTokensParserConfig,
-                    None,
-                    start,
-                    whole,
-                )
+                entry: Entry,
+            ) -> Result<PartReturn<'_>, Diagnostics> {
+                ParserImpl::parse_part(source, options, NoTokensParserConfig, None, start, entry)
             }
-            parse(source, options, start, whole)
+            parse(source, options, start, entry)
         } else if config_any.is::<TokensParserConfig>() {
             #[inline(never)]
             fn parse(
                 source: ValidSource<'_>,
                 options: ParseOptions,
                 start: u32,
-                whole: bool,
-            ) -> Result<ExpressionReturn<'_>, Diagnostics> {
-                ParserImpl::parse_expression(
-                    source,
-                    options,
-                    TokensParserConfig,
-                    None,
-                    start,
-                    whole,
-                )
+                entry: Entry,
+            ) -> Result<PartReturn<'_>, Diagnostics> {
+                ParserImpl::parse_part(source, options, TokensParserConfig, None, start, entry)
             }
-            parse(source, options, start, whole)
+            parse(source, options, start, entry)
         } else if let Some(&config) = config_any.downcast_ref::<RuntimeParserConfig>() {
             #[inline(never)]
             fn parse(
@@ -893,13 +962,13 @@ impl<'a> Source<'a> {
                 options: ParseOptions,
                 config: RuntimeParserConfig,
                 start: u32,
-                whole: bool,
-            ) -> Result<ExpressionReturn<'_>, Diagnostics> {
-                ParserImpl::parse_expression(source, options, config, None, start, whole)
+                entry: Entry,
+            ) -> Result<PartReturn<'_>, Diagnostics> {
+                ParserImpl::parse_part(source, options, config, None, start, entry)
             }
-            parse(source, options, config, start, whole)
+            parse(source, options, config, start, entry)
         } else {
-            ParserImpl::parse_expression(source, options, config, None, start, whole)
+            ParserImpl::parse_part(source, options, config, None, start, entry)
         }
     }
 }
@@ -1138,25 +1207,25 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
     }
 
-    fn parse_expression(
+    fn parse_part(
         source: ValidSource<'a>,
         options: ParseOptions,
         config: C,
         next_node_id: Option<NodeIdCounter<'_>>,
         start: u32,
-        whole: bool,
-    ) -> Result<ExpressionReturn<'a>, Diagnostics> {
-        /// Wrapper around `Result<ExpressionReturn<'a>, Diagnostics>`.
-        /// `Result<T, E>` is only [`Unbranded`] if `T` and `E` are. `Expression` and `Diagnostics`
-        /// are from other crates, so this crate can't implement `Unbranded` for them.
-        struct ExpressionParserReturn<'a>(Result<ExpressionReturn<'a>, Diagnostics>);
+        entry: Entry,
+    ) -> Result<PartReturn<'a>, Diagnostics> {
+        /// Wrapper around `Result<PartReturn<'a>, Diagnostics>`.
+        /// `Result<T, E>` is only [`Unbranded`] if `T` and `E` are. `Diagnostics` is from another
+        /// crate, so this crate can't implement `Unbranded` for it.
+        struct PartParserReturn<'a>(Result<PartReturn<'a>, Diagnostics>);
 
-        // SAFETY: `ExpressionParserReturn` meets `Unbranded`'s contract.
-        // `Expression` and `Diagnostics` don't name `BrandOrigin` or `Brand`,
-        // or any type which does, and they don't contain a `dyn Trait + 'a`.
-        // `Expression`'s lifetime is the lifetime of the arena. Nothing uses it as a brand.
-        unsafe impl Unbranded for ExpressionParserReturn<'_> {
-            type WithLifetime<'a> = ExpressionParserReturn<'a>;
+        // SAFETY: `PartParserReturn` meets `Unbranded`'s contract.
+        // `Expression`, `Statement`, `Comment`, `Token` and `Diagnostics` don't name `BrandOrigin`
+        // or `Brand`, or any type which does, and they don't contain a `dyn Trait + 'a`.
+        // Their lifetime is the lifetime of the arena. Nothing uses it as a brand.
+        unsafe impl Unbranded for PartParserReturn<'_> {
+            type WithLifetime<'a> = PartParserReturn<'a>;
         }
 
         #[cfg(debug_assertions)]
@@ -1164,44 +1233,43 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         // See comments in `parse`
         let ret = BrandOrigin::scope_within(|brand_origin, brand_scope: BrandScope<'_, 'a>| {
-            let ret = ParserImpl::parse_expression_impl(
+            let ret = ParserImpl::parse_part_impl(
                 source,
                 options,
                 config,
                 brand_origin,
                 next_node_id,
                 start,
-                whole,
+                entry,
             );
 
             // Change lifetime of the output from `'brand` back to `'a`
-            brand_scope.extend_lifetime::<ExpressionParserReturn>(ExpressionParserReturn(ret)).0
+            brand_scope.extend_lifetime::<PartParserReturn>(PartParserReturn(ret)).0
         });
 
         // Check every pointer in the output points into the arena or the source text
         #[cfg(debug_assertions)]
-        if let Ok(ret) = &ret {
-            source_region.check_expression(&ret.expression);
+        if let Ok(PartReturn { part: Part::Expression(expression), .. }) = &ret {
+            source_region.check_expression(expression);
         }
 
         ret
     }
 
-    /// Parse `source` as a single expression, from byte offset `start`. With `whole`, it must
-    /// reach the end of the source text. Returns the expression and the offset where it ends.
+    /// Parse what `entry` names in `source`, from byte offset `start`.
     ///
     /// `brand_origin` is for the `LexerSource` in the `ParserImpl`'s [`Lexer`] (see [`brands`]).
     ///
     /// [`brands`]: oxc_data_structures::brands
-    fn parse_expression_impl(
+    fn parse_part_impl(
         source: ValidSource<'a>,
         options: ParseOptions,
         config: C,
         brand_origin: BrandOrigin<'a>,
         next_node_id: Option<NodeIdCounter<'_>>,
         start: u32,
-        whole: bool,
-    ) -> Result<ExpressionReturn<'a>, Diagnostics> {
+        entry: Entry,
+    ) -> Result<PartReturn<'a>, Diagnostics> {
         let mut parser = Self::new(source, options, config, brand_origin);
         if let Some(counter) = next_node_id {
             parser.ast.next_node_id.set(counter.get());
@@ -1212,16 +1280,21 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
 
         // Initialize by moving onto the first token
         parser.token = parser.lexer.first_token_without_hashbang();
-        let expr = parser.parse_expr();
+        let part = match entry {
+            Entry::Expression { .. } => Part::Expression(parser.parse_expr()),
+            Entry::Statement => {
+                Part::Statement(parser.parse_statement_list_item(StatementContext::StatementList))
+            }
+        };
         let end = parser.prev_token_end;
-        if whole && !parser.at(Kind::Eof) {
+        if matches!(entry, Entry::Expression { whole: true }) && !parser.at(Kind::Eof) {
             parser.set_unexpected();
         }
         if let Some(FatalError { error, .. }) = parser.fatal_error.take() {
             return Err(error.into_diagnostic().into());
         }
         parser.check_unfinished_errors();
-        // The token after the expression has been read, but is not one of its tokens.
+        // The token after the part has been read, but is not one of its tokens.
         let mut tokens = parser.lexer.take_tokens();
         let len = tokens.partition_point(|token| token.start() < end);
         tokens.truncate(len);
@@ -1239,7 +1312,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             counter.set(parser.ast.next_node_id.get());
         }
         let comments = parser.lexer.trivia_builder.comments.take_vec(&parser.ast);
-        Ok(ExpressionReturn { expression: expr, end, comments, tokens })
+        Ok(PartReturn { part, end, comments, tokens })
     }
 
     #[expect(clippy::cast_possible_truncation)]
@@ -1464,6 +1537,34 @@ mod test {
         let ret =
             Parser::new(&allocator, source, SourceType::default()).parse_expression_at(1).unwrap();
         assert!(ret.tokens.is_empty());
+    }
+
+    #[test]
+    fn parse_statement_at_stops_where_the_statement_ends() {
+        let cases = [
+            ("{let a = 1, b = 2}", 1, SourceType::default(), "let a = 1, b = 2"),
+            ("{const x = y;}", 1, SourceType::default(), "const x = y;"),
+            ("{let a = /}/.source}", 1, SourceType::default(), "let a = /}/.source"),
+            ("{let a: T = b}", 1, SourceType::ts(), "let a: T = b"),
+        ];
+        for (source, start, source_type, text) in cases {
+            let allocator = Allocator::default();
+            let ret = Parser::new(&allocator, source, source_type)
+                .parse_statement_at(start)
+                .unwrap_or_else(|errors| panic!("{source}: {errors:?}"));
+            let span = ret.statement.span();
+            assert_eq!(&source[span.start as usize..span.end as usize], text, "{source}");
+            assert_eq!(ret.end, span.end, "{source}");
+            assert!(matches!(ret.statement, Statement::VariableDeclaration(_)), "{source}");
+        }
+    }
+
+    #[test]
+    fn parse_statement_at_reports_errors_in_the_statement() {
+        let allocator = Allocator::default();
+        let result =
+            Parser::new(&allocator, "{let a = }", SourceType::default()).parse_statement_at(1);
+        assert!(result.is_err());
     }
 
     #[test]

@@ -268,6 +268,10 @@ pub struct ExpressionReturn<'a> {
     /// Tokens are only collected when tokens are enabled in [`ParserConfig`].
     /// The token after the expression is not included.
     pub tokens: ArenaVec<'a, Token>,
+
+    /// Recoverable syntax errors, such as a TypeScript grammar rule the expression breaks.
+    /// The expression is whole; a host decides which of them it reports.
+    pub diagnostics: Diagnostics,
 }
 
 /// Return value of [`Parser::parse_statement_at`]: the statement, where it ends, and the
@@ -288,6 +292,10 @@ pub struct StatementReturn<'a> {
     /// Tokens are only collected when tokens are enabled in [`ParserConfig`].
     /// The token after the statement is not included.
     pub tokens: ArenaVec<'a, Token>,
+
+    /// Recoverable syntax errors, such as a TypeScript grammar rule the statement breaks.
+    /// The statement is whole; a host decides which of them it reports.
+    pub diagnostics: Diagnostics,
 }
 
 /// What [`ParserImpl::parse_part`] reads.
@@ -312,17 +320,38 @@ struct PartReturn<'a> {
     end: u32,
     comments: ArenaVec<'a, Comment>,
     tokens: ArenaVec<'a, Token>,
+    diagnostics: Diagnostics,
 }
 
 impl<'a> PartReturn<'a> {
     fn into_expression(self) -> ExpressionReturn<'a> {
         let Part::Expression(expression) = self.part else { unreachable!("read an expression") };
-        ExpressionReturn { expression, end: self.end, comments: self.comments, tokens: self.tokens }
+        ExpressionReturn {
+            expression,
+            end: self.end,
+            comments: self.comments,
+            tokens: self.tokens,
+            diagnostics: self.diagnostics,
+        }
+    }
+
+    /// The expression of a parse that rejects the errors it recovers from.
+    fn into_whole_expression(self) -> Result<Expression<'a>, Diagnostics> {
+        if !self.diagnostics.is_empty() {
+            return Err(self.diagnostics);
+        }
+        Ok(self.into_expression().expression)
     }
 
     fn into_statement(self) -> StatementReturn<'a> {
         let Part::Statement(statement) = self.part else { unreachable!("read a statement") };
-        StatementReturn { statement, end: self.end, comments: self.comments, tokens: self.tokens }
+        StatementReturn {
+            statement,
+            end: self.end,
+            comments: self.comments,
+            tokens: self.tokens,
+            diagnostics: self.diagnostics,
+        }
     }
 }
 
@@ -523,7 +552,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
         let start = self.start;
         self.parse_part_from(start, Entry::Expression { whole: true })
-            .map(|ret| ret.into_expression().expression)
+            .and_then(PartReturn::into_whole_expression)
     }
 
     /// Parse a single [`Expression`] that starts at byte offset `start` of the source text,
@@ -550,7 +579,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// ```
     ///
     /// # Errors
-    /// If the expression has syntax errors.
+    /// If the expression has a syntax error the parser cannot recover from. The errors it
+    /// recovers from are in the returned `diagnostics`, as [`Parser::parse`] returns them.
     ///
     /// # Panics
     /// If `start` is past the end of the source text or not on a character boundary.
@@ -581,7 +611,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// ```
     ///
     /// # Errors
-    /// If the statement has syntax errors.
+    /// If the statement has a syntax error the parser cannot recover from. The errors it
+    /// recovers from are in the returned `diagnostics`, as [`Parser::parse`] returns them.
     ///
     /// # Panics
     /// If `start` is past the end of the source text or not on a character boundary.
@@ -883,7 +914,7 @@ impl<'a> Source<'a> {
             0,
             Entry::Expression { whole: true },
         )
-        .map(|ret| ret.into_expression().expression)
+        .and_then(PartReturn::into_whole_expression)
     }
 
     /// Parse this [`Source`] as a single [`Expression`], with the provided [`ParseOptions`].
@@ -914,7 +945,7 @@ impl<'a> Source<'a> {
     ) -> Result<Expression<'a>, Diagnostics> {
         let source = ValidSource::new(self).map_err(ParserDiagnostic::into_diagnostic)?;
         Self::parse_part_valid_source(source, options, config, 0, Entry::Expression { whole: true })
-            .map(|ret| ret.into_expression().expression)
+            .and_then(PartReturn::into_whole_expression)
     }
 
     /// Parse what `entry` names from byte offset `start` of a [`ValidSource`],
@@ -1298,21 +1329,21 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let mut tokens = parser.lexer.take_tokens();
         let len = tokens.partition_point(|token| token.start() < end);
         tokens.truncate(len);
-        let errors = parser
+        let diagnostics = parser
             .lexer
             .errors
             .into_iter()
             .chain(parser.errors)
             .map(ParserDiagnostic::into_diagnostic)
             .collect::<Diagnostics>();
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-        if let Some(counter) = next_node_id {
+        // A part with errors is not inserted, so it leaves the counter unchanged
+        if let Some(counter) = next_node_id
+            && diagnostics.is_empty()
+        {
             counter.set(parser.ast.next_node_id.get());
         }
         let comments = parser.lexer.trivia_builder.comments.take_vec(&parser.ast);
-        Ok(PartReturn { part, end, comments, tokens })
+        Ok(PartReturn { part, end, comments, tokens, diagnostics })
     }
 
     #[expect(clippy::cast_possible_truncation)]
@@ -1579,6 +1610,36 @@ mod test {
         let allocator = Allocator::default();
         let result =
             Parser::new(&allocator, "{let a = }", SourceType::default()).parse_statement_at(1);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn parse_expression_at_returns_a_recoverable_error_with_the_expression() {
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, "{<string>() => a}", SourceType::ts())
+            .parse_expression_at(1)
+            .unwrap();
+        assert!(matches!(ret.expression, Expression::ArrowFunctionExpression(_)));
+        assert_eq!(ret.end, 16);
+        let codes = ret.diagnostics.iter().map(|d| d.code.to_string()).collect::<Vec<_>>();
+        assert_eq!(codes, ["TS(2368)"]);
+    }
+
+    #[test]
+    fn parse_statement_at_returns_a_recoverable_error_with_the_statement() {
+        let allocator = Allocator::default();
+        let ret = Parser::new(&allocator, "{let x!: number = 1}", SourceType::ts())
+            .parse_statement_at(1)
+            .unwrap();
+        assert!(matches!(ret.statement, Statement::VariableDeclaration(_)));
+        assert_eq!(ret.diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn parse_expression_keeps_rejecting_a_recoverable_error() {
+        let allocator = Allocator::default();
+        let result =
+            Parser::new(&allocator, "<string>() => a", SourceType::ts()).parse_expression();
         assert!(result.is_err());
     }
 

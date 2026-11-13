@@ -455,6 +455,11 @@ pub fn check_string_literal(lit: &StringLiteral, ctx: &SemanticBuilder<'_>) {
     {
         let raw = lit.span.source_text(ctx.source_text);
         let raw_len = raw.len();
+        // The escape's backslash and the byte after it, where the error is.
+        let escape = |index: usize| {
+            let start = lit.span.start + index as u32;
+            Span::new(start, start + 2)
+        };
         if raw_len >= MIN_STRING_SIZE_FOR_BATCH_CHECK {
             let raw_bytes = raw.as_bytes();
             // Exclude the last byte (closing quote) from the search haystack.
@@ -483,32 +488,37 @@ pub fn check_string_literal(lit: &StringLiteral, ctx: &SemanticBuilder<'_>) {
                     b'0' => {
                         let following_byte = raw_bytes.get(backslash_index + 2);
                         if following_byte.is_some_and(u8::is_ascii_digit) {
-                            return ctx.error(diagnostics::legacy_octal(lit.span));
+                            return ctx
+                                .error(diagnostics::legacy_octal_escape(escape(backslash_index)));
                         }
                     }
                     b'1'..=b'7' => {
-                        return ctx.error(diagnostics::legacy_octal(lit.span));
+                        return ctx
+                            .error(diagnostics::legacy_octal_escape(escape(backslash_index)));
                     }
                     b'8'..=b'9' => {
-                        return ctx.error(diagnostics::non_octal_decimal_escape_sequence(lit.span));
+                        return ctx.error(diagnostics::non_octal_decimal_escape_sequence(escape(
+                            backslash_index,
+                        )));
                     }
                     _ => {}
                 }
             }
         } else {
-            let mut bytes = raw.bytes().peekable();
-            while let Some(b) = bytes.next() {
+            let mut bytes = raw.bytes().enumerate().peekable();
+            while let Some((index, b)) = bytes.next() {
                 if b == b'\\' {
-                    match bytes.next() {
-                        Some(b'0') if bytes.peek().is_some_and(u8::is_ascii_digit) => {
-                            return ctx.error(diagnostics::legacy_octal(lit.span));
+                    match bytes.next().map(|(_, b)| b) {
+                        Some(b'0') if bytes.peek().is_some_and(|(_, b)| b.is_ascii_digit()) => {
+                            return ctx.error(diagnostics::legacy_octal_escape(escape(index)));
                         }
                         Some(b'1'..=b'7') => {
-                            return ctx.error(diagnostics::legacy_octal(lit.span));
+                            return ctx.error(diagnostics::legacy_octal_escape(escape(index)));
                         }
                         Some(b'8'..=b'9') => {
-                            return ctx
-                                .error(diagnostics::non_octal_decimal_escape_sequence(lit.span));
+                            return ctx.error(diagnostics::non_octal_decimal_escape_sequence(
+                                escape(index),
+                            ));
                         }
                         _ => {}
                     }

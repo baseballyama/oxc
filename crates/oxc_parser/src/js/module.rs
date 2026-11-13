@@ -435,13 +435,19 @@ impl<'a, C: Config> ParserImpl<'a, C> {
 
     /// Check the parse goal and placement of the `import` / `export` declaration at the current token.
     pub(crate) fn check_module_declaration(&mut self, stmt_ctx: StatementContext) {
-        let statement = if self.at(Kind::Import) { "import statement" } else { "export statement" };
+        // TypeScript also allows the declarations in a namespace, and says so with its own codes
+        let (statement, code) = match (self.at(Kind::Import), self.is_ts) {
+            (true, false) => ("import statement", "1473"),
+            (false, false) => ("export statement", "1474"),
+            (true, true) => ("import statement", "1232"),
+            (false, true) => ("export statement", "1233"),
+        };
         let span = self.cur_token().span();
         if !matches!(
             stmt_ctx,
             StatementContext::Program | StatementContext::TSNamespace | StatementContext::TSModule
         ) {
-            self.error(diagnostics::top_level(statement, span));
+            self.error(diagnostics::top_level(statement, code, span));
             return;
         }
 

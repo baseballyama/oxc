@@ -19,9 +19,9 @@ use oxc_formatter_core::{FormatOptions, PrinterOptions};
 use oxc_formatter_css::{CssEmbeddedIn, CssFormatOptions, CssVariant};
 use oxc_formatter_graphql::GraphqlFormatOptions;
 use oxc_formatter_htmlish::{
-    AstroExpressionPosition, CssInHtmlStyleAttribute, HtmlishEmbeddedIn, HtmlishFormatOptions,
-    HtmlishVariant, JsInAngularTemplate, JsInAstroExpression, JsInHtmlEventHandler,
-    JsInVueTemplate,
+    AstroExpressionPosition, CssInHtmlStyleAttribute, CssInHtmlStyleElement, HtmlishEmbeddedIn,
+    HtmlishFormatOptions, HtmlishVariant, JsInAngularTemplate, JsInAstroExpression,
+    JsInHtmlEventHandler, JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
 use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock};
@@ -301,7 +301,8 @@ pub fn build_dispatcher(
                     .map_err(Into::into),
                     NativeLanguage::Css(variant) => {
                         // css-in-js (typed `CssInJsTemplate` context) is always parsed as SCSS with `${}` placeholder markers.
-                        // Any other caller gets the strict standalone grammar with the fence/request language's variant.
+                        // A `<style>` element's body is a whole style sheet; any other caller parses a fragment
+                        // with the fence/request language's variant.
                         let (variant, embedded_in) = if request
                             .parent_context_as::<CssInJsTemplate>()
                             .is_some()
@@ -314,8 +315,10 @@ pub fn build_dispatcher(
                         } else if request.parent_context_as::<CssInHtmlStyleAttribute>().is_some() {
                             // An HTML `style` attribute's declarations
                             (variant, Some(CssEmbeddedIn::HtmlStyleAttribute))
+                        } else if request.parent_context_as::<CssInHtmlStyleElement>().is_some() {
+                            (variant, Some(CssEmbeddedIn::StyleElement))
                         } else {
-                            // A whole stylesheet: a `<style>` body, a Markdown code block
+                            // A fragment: a Markdown code block
                             (variant, None)
                         };
                         oxc_formatter_css::format_to_ir(

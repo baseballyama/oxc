@@ -27,6 +27,12 @@ use crate::{context::HtmlishFormatContext, tree::Tree};
 /// The host translates it into CSS's `CssEmbeddedIn`.
 pub struct CssInHtmlStyleAttribute;
 
+/// Parent→child context for the CSS body of a `<style>` element, a whole style sheet,
+/// in every dialect.
+///
+/// The host translates it into CSS's `CssEmbeddedIn`.
+pub struct CssInHtmlStyleElement;
+
 /// Parent→child context for JS dispatched from an event handler attribute's value (js-in-html, `onclick="..."`),
 /// in every dialect (HTML, and the plain attributes of Vue and Angular).
 ///
@@ -216,7 +222,12 @@ pub fn embedded_content<'a>(
     // a Markdown body's HTML fences do not: a known limit, three embeddings deep
     let embedded_in =
         f.context().embedded_in().filter(|e| language == "html" && e.placeholder.is_some());
-    let context = embedded_in.as_ref().map(|e| e as &dyn Any);
+    // A `<style>` body is a whole style sheet
+    let context = if t.tag(id) == "style" {
+        Some(&CssInHtmlStyleElement as &dyn Any)
+    } else {
+        embedded_in.as_ref().map(|e| e as &dyn Any)
+    };
     let ir = dispatch_fragment_ir(f, language, value, context)?;
     let ir = format_ir(if t.tag(id) == "script" { escape_script_end(ir, value, f) } else { ir });
     // The body is dedented above, so the newlines in its texts resume where it prints (a `prettier-ignore`d table)

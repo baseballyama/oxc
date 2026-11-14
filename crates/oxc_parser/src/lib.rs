@@ -269,6 +269,10 @@ pub struct ExpressionReturn<'a> {
     /// The token after the expression is not included.
     pub tokens: ArenaVec<'a, Token>,
 
+    /// The token after the expression, which the parser read to find its end, when tokens are
+    /// collected and the source text goes on.
+    pub next_token: Option<Token>,
+
     /// Recoverable syntax errors, such as a TypeScript grammar rule the expression breaks.
     /// The expression is whole; a host decides which of them it reports.
     pub diagnostics: Diagnostics,
@@ -293,9 +297,26 @@ pub struct StatementReturn<'a> {
     /// The token after the statement is not included.
     pub tokens: ArenaVec<'a, Token>,
 
+    /// The token after the statement, which the parser read to find its end, when tokens are
+    /// collected and the source text goes on.
+    pub next_token: Option<Token>,
+
     /// Recoverable syntax errors, such as a TypeScript grammar rule the statement breaks.
     /// The statement is whole; a host decides which of them it reports.
     pub diagnostics: Diagnostics,
+}
+
+/// The error of [`Parser::parse_expression_at`] or [`Parser::parse_statement_at`]: a syntax error
+/// the parser cannot recover from.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct PartError<'a> {
+    /// The errors, the one the parser stopped at last, as [`Parser::parse`] returns them.
+    pub diagnostics: Diagnostics,
+
+    /// The tokens read before the parser stopped, the one it stopped at included, when tokens
+    /// are enabled in [`ParserConfig`].
+    pub tokens: ArenaVec<'a, Token>,
 }
 
 /// What [`ParserImpl::parse_part`] reads.
@@ -320,6 +341,7 @@ struct PartReturn<'a> {
     end: u32,
     comments: ArenaVec<'a, Comment>,
     tokens: ArenaVec<'a, Token>,
+    next_token: Option<Token>,
     diagnostics: Diagnostics,
 }
 
@@ -331,6 +353,7 @@ impl<'a> PartReturn<'a> {
             end: self.end,
             comments: self.comments,
             tokens: self.tokens,
+            next_token: self.next_token,
             diagnostics: self.diagnostics,
         }
     }
@@ -350,6 +373,7 @@ impl<'a> PartReturn<'a> {
             end: self.end,
             comments: self.comments,
             tokens: self.tokens,
+            next_token: self.next_token,
             diagnostics: self.diagnostics,
         }
     }
@@ -552,6 +576,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     pub fn parse_expression(self) -> Result<Expression<'a>, Diagnostics> {
         let start = self.start;
         self.parse_part_from(start, Entry::Expression { whole: true })
+            .map_err(|error| error.diagnostics)
             .and_then(PartReturn::into_whole_expression)
     }
 
@@ -584,7 +609,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ///
     /// # Panics
     /// If `start` is past the end of the source text or not on a character boundary.
-    pub fn parse_expression_at(self, start: u32) -> Result<ExpressionReturn<'a>, Diagnostics> {
+    pub fn parse_expression_at(self, start: u32) -> Result<ExpressionReturn<'a>, PartError<'a>> {
         self.parse_part_from(start, Entry::Expression { whole: false })
             .map(PartReturn::into_expression)
     }
@@ -616,13 +641,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ///
     /// # Panics
     /// If `start` is past the end of the source text or not on a character boundary.
-    pub fn parse_statement_at(self, start: u32) -> Result<StatementReturn<'a>, Diagnostics> {
+    pub fn parse_statement_at(self, start: u32) -> Result<StatementReturn<'a>, PartError<'a>> {
         self.parse_part_from(start, Entry::Statement).map(PartReturn::into_statement)
     }
 
-    fn parse_part_from(self, start: u32, entry: Entry) -> Result<PartReturn<'a>, Diagnostics> {
+    fn parse_part_from(self, start: u32, entry: Entry) -> Result<PartReturn<'a>, PartError<'a>> {
         let source = ValidSource::from_str(self.source_text, self.source_type, self.allocator)
-            .map_err(ParserDiagnostic::into_diagnostic)?;
+            .map_err(|error| PartError {
+                diagnostics: error.into_diagnostic().into(),
+                tokens: ArenaVec::new_in(&self.allocator),
+            })?;
         Source::parse_part_valid_source(source, self.options, self.config, start, entry)
     }
 }
@@ -914,6 +942,7 @@ impl<'a> Source<'a> {
             0,
             Entry::Expression { whole: true },
         )
+        .map_err(|error| error.diagnostics)
         .and_then(PartReturn::into_whole_expression)
     }
 
@@ -945,6 +974,7 @@ impl<'a> Source<'a> {
     ) -> Result<Expression<'a>, Diagnostics> {
         let source = ValidSource::new(self).map_err(ParserDiagnostic::into_diagnostic)?;
         Self::parse_part_valid_source(source, options, config, 0, Entry::Expression { whole: true })
+            .map_err(|error| error.diagnostics)
             .and_then(PartReturn::into_whole_expression)
     }
 
@@ -962,7 +992,7 @@ impl<'a> Source<'a> {
         config: C,
         start: u32,
         entry: Entry,
-    ) -> Result<PartReturn<'a>, Diagnostics> {
+    ) -> Result<PartReturn<'a>, PartError<'a>> {
         let config_any: &dyn Any = &config;
         if config_any.is::<NoTokensParserConfig>() {
             #[inline(never)]
@@ -971,7 +1001,7 @@ impl<'a> Source<'a> {
                 options: ParseOptions,
                 start: u32,
                 entry: Entry,
-            ) -> Result<PartReturn<'_>, Diagnostics> {
+            ) -> Result<PartReturn<'_>, PartError<'_>> {
                 ParserImpl::parse_part(source, options, NoTokensParserConfig, None, start, entry)
             }
             parse(source, options, start, entry)
@@ -982,7 +1012,7 @@ impl<'a> Source<'a> {
                 options: ParseOptions,
                 start: u32,
                 entry: Entry,
-            ) -> Result<PartReturn<'_>, Diagnostics> {
+            ) -> Result<PartReturn<'_>, PartError<'_>> {
                 ParserImpl::parse_part(source, options, TokensParserConfig, None, start, entry)
             }
             parse(source, options, start, entry)
@@ -994,7 +1024,7 @@ impl<'a> Source<'a> {
                 config: RuntimeParserConfig,
                 start: u32,
                 entry: Entry,
-            ) -> Result<PartReturn<'_>, Diagnostics> {
+            ) -> Result<PartReturn<'_>, PartError<'_>> {
                 ParserImpl::parse_part(source, options, config, None, start, entry)
             }
             parse(source, options, config, start, entry)
@@ -1259,11 +1289,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         next_node_id: Option<NodeIdCounter<'_>>,
         start: u32,
         entry: Entry,
-    ) -> Result<PartReturn<'a>, Diagnostics> {
-        /// Wrapper around `Result<PartReturn<'a>, Diagnostics>`.
+    ) -> Result<PartReturn<'a>, PartError<'a>> {
+        /// Wrapper around `Result<PartReturn<'a>, PartError<'a>>`.
         /// `Result<T, E>` is only [`Unbranded`] if `T` and `E` are. `Diagnostics` is from another
         /// crate, so this crate can't implement `Unbranded` for it.
-        struct PartParserReturn<'a>(Result<PartReturn<'a>, Diagnostics>);
+        struct PartParserReturn<'a>(Result<PartReturn<'a>, PartError<'a>>);
 
         // SAFETY: `PartParserReturn` meets `Unbranded`'s contract.
         // `Expression`, `Statement`, `Comment`, `Token` and `Diagnostics` don't name `BrandOrigin`
@@ -1314,7 +1344,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         next_node_id: Option<NodeIdCounter<'_>>,
         start: u32,
         entry: Entry,
-    ) -> Result<PartReturn<'a>, Diagnostics> {
+    ) -> Result<PartReturn<'a>, PartError<'a>> {
         let mut parser = Self::new(source, options, config, brand_origin);
         if let Some(counter) = next_node_id {
             parser.ast.next_node_id.set(counter.get());
@@ -1337,19 +1367,27 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         }
         if let Some(FatalError { error, errors_len }) = parser.fatal_error.take() {
             parser.errors.truncate(errors_len);
+            // The tokens read before the error, which locate it.
+            let mut tokens = parser.lexer.take_tokens();
+            while tokens
+                .last()
+                .is_some_and(|token| matches!(token.kind(), Kind::Eof | Kind::Undetermined))
+            {
+                tokens.pop();
+            }
             // As for a program, the lexer's errors come first.
-            return Err(parser
-                .lexer
-                .errors
-                .into_iter()
-                .chain(
-                    parser.errors.into_iter().filter(|error| {
+            let diagnostics =
+                parser
+                    .lexer
+                    .errors
+                    .into_iter()
+                    .chain(parser.errors.into_iter().filter(|error| {
                         matches!(error, ParserDiagnostic::strict_reserved_word { .. })
-                    }),
-                )
-                .chain([error])
-                .map(ParserDiagnostic::into_diagnostic)
-                .collect());
+                    }))
+                    .chain([error])
+                    .map(ParserDiagnostic::into_diagnostic)
+                    .collect();
+            return Err(PartError { diagnostics, tokens });
         }
         parser
             .errors
@@ -1358,6 +1396,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         // The token after the part has been read, but is not one of its tokens.
         let mut tokens = parser.lexer.take_tokens();
         let len = tokens.partition_point(|token| token.start() < end);
+        let next_token = tokens.get(len).copied().filter(|token| token.kind() != Kind::Eof);
         tokens.truncate(len);
         let diagnostics = parser
             .lexer
@@ -1373,7 +1412,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             counter.set(parser.ast.next_node_id.get());
         }
         let comments = parser.lexer.trivia_builder.comments.take_vec(&parser.ast);
-        Ok(PartReturn { part, end, comments, tokens, diagnostics })
+        Ok(PartReturn { part, end, comments, tokens, next_token, diagnostics })
     }
 
     #[expect(clippy::cast_possible_truncation)]
@@ -1613,6 +1652,36 @@ mod test {
             .unwrap();
         assert_eq!(ret.tokens.len(), 3);
         assert!(allocator.used_bytes() < 1 << 16, "{} bytes", allocator.used_bytes());
+    }
+
+    #[test]
+    fn a_part_returns_the_token_it_stopped_at_and_lexes_no_further() {
+        let allocator = Allocator::default();
+        // The statement ends before `}`, which the parser read to see that.
+        let source = "{const x} y z";
+        let ret = Parser::new(&allocator, source, SourceType::default())
+            .with_config(TokensParserConfig)
+            .parse_statement_at(1)
+            .unwrap();
+        let next = ret.next_token.expect("the token after the statement");
+        assert_eq!((next.kind(), next.start()), (Kind::RCurly, 8));
+        assert!(ret.tokens.iter().all(|token| token.end() <= 8));
+        // A fatal error keeps the tokens read up to the one it stopped at, and no later one.
+        let source = "{foo bar} y z";
+        let error = Parser::new(&allocator, source, SourceType::ts())
+            .with_config(TokensParserConfig)
+            .parse_statement_at(1)
+            .err()
+            .expect("`foo bar` is no statement");
+        let read: Vec<_> = error.tokens.iter().map(|token| (token.kind(), token.start())).collect();
+        assert_eq!(read.first(), Some(&(Kind::Ident, 1)));
+        assert_eq!(read.last(), Some(&(Kind::Ident, 5)));
+        assert!(read.iter().all(|&(_, start)| start < 8));
+        // Without tokens, there is no token after the statement either.
+        let ret = Parser::new(&allocator, "{const x}", SourceType::default())
+            .parse_statement_at(1)
+            .unwrap();
+        assert!(ret.next_token.is_none());
     }
 
     #[test]

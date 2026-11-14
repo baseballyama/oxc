@@ -457,7 +457,9 @@ pub fn check_string_literal(lit: &StringLiteral, ctx: &SemanticBuilder<'_>) {
         let raw_len = raw.len();
         // The escape's backslash and the byte after it, where the error is.
         let escape = |index: usize| {
-            let start = lit.span.start + index as u32;
+            let index =
+                u32::try_from(index).expect("an index into a span's text fits in its offsets");
+            let start = lit.span.start + index;
             Span::new(start, start + 2)
         };
         if raw_len >= MIN_STRING_SIZE_FOR_BATCH_CHECK {

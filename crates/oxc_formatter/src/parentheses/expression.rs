@@ -928,7 +928,8 @@ fn type_cast_like_needs_parens(
         | AstNodes::SpreadElement(_)
         | AstNodes::JSXSpreadAttribute(_) => true,
         // assignment left hand side
-        AstNodes::UpdateExpression(_) | AstNodes::AssignmentTargetWithDefault(_) => true,
+        AstNodes::UpdateExpression(_) => true,
+        AstNodes::AssignmentTargetWithDefault(target) => target.binding.span() == span,
         // An embedded expression's root, laid out as a JSX spread's argument (Astro's `{...a}`)
         parent if f.context().is_jsx_spread_root(parent) => true,
         AstNodes::AssignmentExpression(assignment) => {

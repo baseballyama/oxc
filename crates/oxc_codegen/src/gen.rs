@@ -2685,7 +2685,7 @@ impl GenExpr for SequenceExpression<'_> {
                 if index == 0 && p.has_leading_comments(item.node_id()) {
                     p.print_parenthesized_expression(item, ctx);
                 } else {
-                    item.print_expr(p, Precedence::Lowest, ctx);
+                    item.print_expr(p, Precedence::Comma, ctx);
                 }
                 let Some(next) = self.expressions.get(index + 1) else {
                     p.print_inline_trailing_comments(item.node_id());

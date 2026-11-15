@@ -593,6 +593,14 @@ A union type claims the after-operator comments as its leading comments and plac
   - `externals/prettier/js/import-assertions/keyword-detect.js` (an import's `with`)
   - `externals/prettier/js/import-attributes/empty.js` (an import's `with`)
   - `externals/prettier/js/import-attributes/keyword-detect.js` (an import's `with`)
+  - `externals/prettier/typescript/class-comment/class-implements.ts`
+  - `externals/prettier/typescript/class-comment/declare.ts`
+  - `externals/prettier/typescript/interface/comments-generic.ts`
+  - `externals/prettier/typescript/interface2/comments-declare.ts`
+  - `externals/prettier/typescript/interface2/comments.ts`
+  - `externals/prettier/js/if/expr_and_same_line_comments.js`
+  - `externals/prettier/js/if/issue-15168.js`
+  - `externals/prettier/js/if/non-block.js`
 
 The head-body comment policy family (see AGENTS.md "Head-body and operator gaps (class 3)"): comments between a head and its body keep their position, where Prettier's attachment relocates them across the delimiters (a body's braces, a head's parens), user content.
 The invariant: an own-line comment pulled inside braces or parens, or hoisted above a label, no longer has the code after it starting its next line (a `-next-line` target lost), and the for-in/for-of head is not a fixpoint.

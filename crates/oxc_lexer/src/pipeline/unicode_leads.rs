@@ -60,30 +60,40 @@ pub(super) fn resolve_unicode_leads(
             let kind = kinds.get(token);
             if is_code_level(kind, cpu) {
                 let is_private = matches_tk!(kind, PrivateIdent | PrivateIdentEscaped);
-                let name_start = token + usize::from(is_private);
-                check_chars(src.bytes(), block * 64, in_token, name_start, lanes);
+                check_chars(src.bytes(), block * 64, in_token, (token, is_private), lanes);
             }
         }
     }
 }
 
-/// Check the chars at the bits of `leads`, which are for `base` on, in the token whose name starts at `name_start`.
-fn check_chars(src: &[u8], base: usize, mut leads: u64, name_start: usize, lanes: &mut Lanes) {
+/// Check the chars at the bits of `leads`, which are for `base` on, in the token at `token`, whose name starts after a `#` when it is private.
+fn check_chars(
+    src: &[u8],
+    base: usize,
+    mut leads: u64,
+    (token, is_private): (usize, bool),
+    lanes: &mut Lanes,
+) {
+    let name_start = token + usize::from(is_private);
     while leads != 0 {
         let off = base + leads.trailing_zeros() as usize;
         leads &= leads - 1;
         let Some(ch) = decode_char_at(src, off) else { continue };
-        let ok = if off == name_start { is_identifier_start(ch) } else { is_identifier_part(ch) };
+        let at_start = off == name_start;
+        let ok = if at_start { is_identifier_start(ch) } else { is_identifier_part(ch) };
         if ok {
             continue;
         }
-        let code = if ch == '\u{FFFD}' {
-            // oxc_parser treats a code-level replacement char as a binary file.
-            DiagCode::InvalidUtf8
-        } else {
-            DiagCode::UnexpectedCharacter
-        };
         let (off, len) = (off as u32, ch.len_utf8() as u32);
+        let (off, len, code) = if ch == '\u{FFFD}' {
+            // oxc_parser treats a code-level replacement char as a binary file.
+            (off, len, DiagCode::InvalidUtf8)
+        } else if at_start && is_private {
+            // The parser reports a private name with no name from its `#`.
+            (off - 1, len + 1, DiagCode::InvalidPrivateName)
+        } else {
+            (off, len, DiagCode::UnexpectedCharacter)
+        };
         lanes.diags.push(Diagnostic { off, len, code, severity: DiagSeverity::Error });
     }
 }

@@ -111,7 +111,7 @@ fn invalid_diags(src: &[u8], kinds: &[u8], spans: &[Span], src_len: u32, lanes: 
             let (s, e) = (sp.start, sp.end);
             let b0 = src[s as usize];
             if b0 == b'\\' {
-                lanes.push_diag(s + 1, char_after(s + 1), DiagCode::InvalidIdentifierEscape);
+                lanes.push_diag(s, 1 + char_after(s + 1), DiagCode::InvalidIdentifierEscape);
             } else if b0 == b'#' && char_after(s + 1) > 0 {
                 lanes.push_diag(s, 1 + char_after(s + 1), DiagCode::InvalidPrivateName);
             } else if b0 == b'#' {

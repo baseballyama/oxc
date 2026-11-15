@@ -194,6 +194,10 @@ pub struct JsEmbeddedIn {
     /// An attribute whose value holds Tailwind classes in the host's language when it is an expression, besides `class`, `className` and the listed ones,
     /// by name as written (Astro's `class:list={…}`; a namespaced name matches by its whole, as a listed one does).
     pub tailwind_bound_attribute: Option<&'static str>,
+    /// The host has checked that the parser's recovered program holds all of the code:
+    /// a program that parsed with diagnostics that all pass this (none fatal) is formatted.
+    /// A recovered program can drop nodes or panic the printer, so the host names which.
+    pub keeps_recovered: Option<fn(&oxc_diagnostics::OxcDiagnostic) -> bool>,
 }
 
 /// How a host reads its markup written as the code's JSX ([`JsEmbeddedIn::jsx_markup`]).

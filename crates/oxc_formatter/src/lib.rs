@@ -89,7 +89,7 @@ pub fn format_with_session<'a>(
     source: Source<'a>,
     options: JsFormatOptions,
 ) -> FormatReturn<'a> {
-    let (source_text, program) = parse(source);
+    let (source_text, program) = parse(source, None);
     let result = program.map(|program| format_program_with_session(session, program, options));
     FormatReturn { source_text, result }
 }
@@ -143,7 +143,7 @@ pub fn format_to_ir<'a>(
     let (prefix, suffix) = print::root_wrapper(root);
     let wrapped = Source::from_strs([prefix, source_text, suffix], source_type, allocator);
     // Its labels moved into `source_text`, clamped to it (`(a +⏎)` fails at the wrapper's `)`)
-    let program = parse(wrapped).1.map_err(|mut err| {
+    let program = parse(wrapped, embedded_in.keeps_recovered).1.map_err(|mut err| {
         let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
         let len = u32::try_from(source_text.len()).unwrap_or(u32::MAX);
         let clamp = |offset: u32| offset.saturating_sub(prefix_len).min(len);
@@ -268,18 +268,24 @@ pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
 /// Returns the source text, and the `Program` or the first parse error.
 /// The source text is returned in both cases, because parsing consumes the `Source`.
 ///
-/// NOTE: Reject ANY parse diagnostic, not only `fatal_error`: we format valid code only, by design.
+/// NOTE: Reject ANY parse diagnostic, not only `fatal_error`: we format valid code only, by design,
+/// unless the host passes `keeps_recovered` for these diagnostics ([`JsEmbeddedIn::keeps_recovered`]).
 /// A recovered AST may be an unfaithful "fix" of the source
 /// (e.g. invalid modifiers are reported but not all of them are representable),
 /// so formatting it can silently rewrite what the user wrote.
 /// Prettier instead formats invalid inputs through parser recovery, which also hides the error from the user;
-fn parse(source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
+fn parse(
+    source: Source<'_>,
+    keeps_recovered: Option<fn(&OxcDiagnostic) -> bool>,
+) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
     let ret = parse_for_format(source);
     let source_text = ret.program.source_text;
+    let kept = !ret.fatal_error
+        && keeps_recovered.is_some_and(|keeps| (&ret.diagnostics).into_iter().all(keeps));
     let program = match ret.diagnostics.into_iter().next() {
-        Some(err) => Err(err),
-        None => Ok(&*allocator.alloc(ret.program)),
+        Some(err) if !kept => Err(err),
+        _ => Ok(&*allocator.alloc(ret.program)),
     };
     (source_text, program)
 }

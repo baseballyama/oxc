@@ -184,7 +184,7 @@ impl Lanes {
     }
 
     /// The char of the escape whose `u` is at `start`, if it's valid there, and where the
-    /// escape ends. Diagnostics mirror oxc_parser's consumption exactly: spans start after
+    /// escape ends. Diagnostics mirror oxc_parser's consumption exactly: spans start at
     /// the backslash and end where the parser's scanner stopped.
     #[cpu_version(Generic)]
     fn ident_escape(
@@ -214,8 +214,12 @@ impl Lanes {
 
         if start >= be || src[start] != b'u' {
             // Unreachable via scan_ident_esc, but mirror the parser
-            // defensively: consume one char, span = it.
-            self.push_diag(start as u32, u32::from(start < be), DiagCode::InvalidIdentifierEscape);
+            // defensively: consume one char, span = the backslash and it.
+            self.push_diag(
+                (start - 1) as u32,
+                1 + u32::from(start < be),
+                DiagCode::InvalidIdentifierEscape,
+            );
             return (None, (start + 1).min(be));
         }
         let mut k = start + 1; // after `u`
@@ -267,10 +271,16 @@ impl Lanes {
         (self.ident_char(high, at_start, start, e1), e1)
     }
 
-    /// An invalid escape in an identifier, spanning from after its backslash to end.
+    /// An invalid escape in an identifier whose `u` is at `start`, spanning from its backslash
+    /// to end, where tsc labels it.
     #[cpu_version(Generic)]
     fn push_bad_ident_escape(&mut self, start: usize, end: usize) {
-        self.push_diag(start as u32, (end - start) as u32, DiagCode::InvalidIdentifierEscape);
+        let backslash = start - 1;
+        self.push_diag(
+            backslash as u32,
+            (end - backslash) as u32,
+            DiagCode::InvalidIdentifierEscape,
+        );
     }
 }
 

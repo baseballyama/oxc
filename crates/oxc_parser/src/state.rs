@@ -63,7 +63,7 @@ pub struct ParserState<'a> {
     /// by it. Checked when covering a nested assignment target, as in `[([])] = x` and
     /// `[(a = b)] = x`.
     ///
-    /// The span is the innermost parentheses around an array or object, or the assignment itself.
+    /// The span is the outermost parentheses around the expression, which tsc labels.
     /// The entries inside parentheses are removed when they close, and those of a statement when
     /// it ends: neither can be a nested assignment target anymore.
     pub parenthesized_targets: ArenaVec<'a, (u32, Span)>,

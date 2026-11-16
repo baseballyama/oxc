@@ -118,7 +118,7 @@ pub fn format_to_ir<'a>(
     session: &FormatSession<'a>,
     source_text: &str,
     source_type: SourceType,
-    mut options: JsFormatOptions,
+    options: JsFormatOptions,
     root: JsRoot,
     embedded_in: JsEmbeddedIn,
     preformatted: Option<Preformatted<'a>>,
@@ -159,12 +159,53 @@ pub fn format_to_ir<'a>(
         }
         EmbeddedError::Syntax(err)
     })?;
-    let ends_in_line_comment = print::check_root(
+    program_to_ir_with(
+        session,
         program,
         prefix.len()..prefix.len() + source_text.len(),
+        options,
         root,
         embedded_in,
-    )?;
+        preformatted,
+        host_suffix,
+    )
+}
+
+/// [`format_to_ir`] of a program the host already parsed, at `source` of its `source_text`,
+/// such as a script whose program spans the whole document the host read.
+///
+/// The `program` must be parsed as [`parse_for_format`] parses (no parenthesized expressions), with
+/// its comments, and hold all of the code: a host that keeps a recovered program has checked it.
+///
+/// # Errors
+/// Same as [`format_to_ir`], except for the parse error.
+pub fn program_to_ir<'a>(
+    session: &FormatSession<'a>,
+    program: &'a Program<'a>,
+    source: std::ops::Range<usize>,
+    options: JsFormatOptions,
+    root: JsRoot,
+    embedded_in: JsEmbeddedIn,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    program_to_ir_with(session, program, source, options, root, embedded_in, None, "")
+}
+
+/// [`program_to_ir`] with the host's markup and the host's text after the root, as
+/// [`format_to_ir`] takes them.
+#[expect(clippy::too_many_arguments)]
+fn program_to_ir_with<'a>(
+    session: &FormatSession<'a>,
+    program: &'a Program<'a>,
+    source: std::ops::Range<usize>,
+    mut options: JsFormatOptions,
+    root: JsRoot,
+    embedded_in: JsEmbeddedIn,
+    preformatted: Option<Preformatted<'a>>,
+    host_suffix: &'a str,
+) -> Result<EmbeddedIr<'a>, EmbeddedError> {
+    // The offsets of `preformatted` are the code's: the program's less the wrapper's start
+    let shift = u32::try_from(source.start).unwrap_or(0);
+    let ends_in_line_comment = print::check_root(program, source, root, embedded_in)?;
 
     // A template language's host rejects a trailing comma in a call's arguments and an arrow's params (Angular's `f(a,)`, see `JsEmbeddedIn::template_expressions_only`):
     // `es5` prints them but there
@@ -175,8 +216,6 @@ pub fn format_to_ir<'a>(
         JsFormatContext::new(program.source_text, program.source_type, &program.comments, options);
     js_context.set_embedded_in(embedded_in);
     if let Some(preformatted) = preformatted {
-        // Its offsets are the code's: the program's less the wrapper's start
-        let shift = u32::try_from(prefix.len()).unwrap_or(0);
         js_context.set_host_text(formatter::HostText::new(preformatted, shift));
     }
 

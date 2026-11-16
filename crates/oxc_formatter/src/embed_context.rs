@@ -196,8 +196,10 @@ pub struct JsEmbeddedIn {
     pub tailwind_bound_attribute: Option<&'static str>,
     /// The host has checked that the parser's recovered program holds all of the code:
     /// a program that parsed with diagnostics that all pass this (none fatal) is formatted.
-    /// A recovered program can drop nodes or panic the printer, so the host names which.
-    pub keeps_recovered: Option<fn(&oxc_diagnostics::OxcDiagnostic) -> bool>,
+    /// A recovered program can drop nodes or panic the printer, so the host names which,
+    /// asking the program where a diagnostic has no code.
+    pub keeps_recovered:
+        Option<fn(&oxc_diagnostics::OxcDiagnostic, &oxc_ast::ast::Program<'_>) -> bool>,
 }
 
 /// How a host reads its markup written as the code's JSX ([`JsEmbeddedIn::jsx_markup`]).

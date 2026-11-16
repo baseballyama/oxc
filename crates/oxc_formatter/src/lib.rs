@@ -276,13 +276,15 @@ pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
 /// Prettier instead formats invalid inputs through parser recovery, which also hides the error from the user;
 fn parse(
     source: Source<'_>,
-    keeps_recovered: Option<fn(&OxcDiagnostic) -> bool>,
+    keeps_recovered: Option<fn(&OxcDiagnostic, &Program<'_>) -> bool>,
 ) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
     let ret = parse_for_format(source);
     let source_text = ret.program.source_text;
     let kept = !ret.fatal_error
-        && keeps_recovered.is_some_and(|keeps| (&ret.diagnostics).into_iter().all(keeps));
+        && keeps_recovered.is_some_and(|keeps| {
+            (&ret.diagnostics).into_iter().all(|diagnostic| keeps(diagnostic, &ret.program))
+        });
     let program = match ret.diagnostics.into_iter().next() {
         Some(err) if !kept => Err(err),
         _ => Ok(&*allocator.alloc(ret.program)),

@@ -7,8 +7,8 @@ use oxc_formatter_css::CssVariant;
 use oxc_formatter_htmlish::HtmlishVariant;
 use oxc_formatter_json::JsonVariant;
 
+use super::host::HostedLanguage;
 use super::language::{Language, Route};
-#[cfg(feature = "napi")]
 use super::oxfmtrc::FormatConfig;
 
 /// Classify a file path into a [`FormatStrategy`].
@@ -68,6 +68,23 @@ pub fn classify_file(path: &Path) -> Option<FormatStrategy> {
     None
 }
 
+/// The [`PrettierLanguage`] of a file outside the set [`classify_file`] gives a Rust formatter,
+/// in every build, for a host formatter to serve.
+pub fn delegated_language(path: &Path) -> Option<PrettierLanguage> {
+    if is_excluded(path) {
+        return None;
+    }
+    let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    prettier_language(ext)
+}
+
+/// Whether `path` is a file that must never be formatted, whatever classified it.
+pub fn is_excluded(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| EXCLUDE_FILENAMES.contains(name))
+}
+
 /// Classify a file explicitly assigned to `language` (e.g. by `associations`), regardless of its name.
 ///
 /// Still `None` for excluded files (lock files), and in the pure Rust build for languages Prettier serves.
@@ -101,6 +118,8 @@ pub enum FormatStrategy {
     /// Files like `.prettierrc`: mirroring Prettier's yaml embed,
     /// formatted as JSON first, then as YAML if that fails.
     YamlRc,
+    /// Files a host formatter serves in place of Prettier.
+    Host(HostedLanguage),
     /// Files formatted by delegating to Prettier.
     #[cfg(feature = "napi")]
     Prettier(PrettierLanguage),
@@ -113,6 +132,7 @@ impl FormatStrategy {
             Self::Native(language) => language.trace_label(),
             Self::PackageJson => "package_json",
             Self::YamlRc => "yaml_rc",
+            Self::Host(hosted) => hosted.language.parser(),
             #[cfg(feature = "napi")]
             Self::Prettier(language) => language.parser(),
         }
@@ -157,7 +177,7 @@ impl NativeLanguage {
 /// The Prettier paths receive this instead of a raw string,
 /// so they can never be handed an unknown language.
 /// The set shrinks as Rust ports land, and the type disappears with the last port.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PrettierLanguage {
     Mdx,
     /// Formatted only when `prettier-plugin-svelte` is enabled (`svelte` config key).
@@ -172,18 +192,31 @@ pub enum PrettierLanguage {
     Glimmer,
 }
 
-#[cfg(feature = "napi")]
 impl PrettierLanguage {
     /// The Prettier `parser` name injected into the options JSON.
     pub fn parser(self) -> &'static str {
         match self {
             Self::Mdx => "mdx",
             Self::Svelte => "svelte",
+            #[cfg(feature = "napi")]
             Self::Mjml => "mjml",
             Self::Glimmer => "glimmer",
         }
     }
 
+    /// Whether `config` turns this language off (`"svelte": false`, e.g. in an override),
+    /// for a host formatter, which needs no plugin to be turned on.
+    pub fn disabled_by(self, config: &FormatConfig) -> bool {
+        use super::oxfmtrc::SvelteUserConfig;
+        match self {
+            Self::Svelte => matches!(config.svelte, Some(SvelteUserConfig::Bool(false))),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(feature = "napi")]
+impl PrettierLanguage {
     /// The config key of the opt-in plugin this language requires, when `config` does NOT enable it.
     ///
     /// `svelte` cannot be formatted without `prettier-plugin-svelte`, which the `svelte` config key enables.
@@ -389,13 +422,13 @@ fn html_variant(file_name: &str, ext: &str) -> Option<HtmlishVariant> {
 
 /// Returns the [`PrettierLanguage`] for the file, if supported.
 /// See also `prettier --support-info | jq '.languages[]'`
-#[cfg(feature = "napi")]
 fn prettier_language(ext: &str) -> Option<PrettierLanguage> {
     Some(match ext {
         // Formatting is gated by `ResolveOutcome::MissingPlugin` (requires `svelte` config),
         // classified here so that each caller can surface a friendly error or skip.
         "svelte" => PrettierLanguage::Svelte,
         "mdx" => PrettierLanguage::Mdx,
+        #[cfg(feature = "napi")]
         "mjml" => PrettierLanguage::Mjml,
         "handlebars" | "hbs" => PrettierLanguage::Glimmer,
         _ => return None,

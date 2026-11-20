@@ -2,6 +2,7 @@
 pub mod ascii_only;
 pub mod buffer;
 pub mod clone_in;
+pub mod comment_hook;
 pub mod comments;
 pub mod esbuild;
 pub mod js;

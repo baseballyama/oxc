@@ -171,11 +171,6 @@ impl<'a> SourcemapBuilder<'a> {
         self.original_source.get(span.start as usize..span.end as usize)
     }
 
-    /// How much of the output the mappings have read; the bytes after it can still change.
-    pub(crate) fn read_until(&self) -> usize {
-        self.last_generated_update
-    }
-
     /// End the preceding source range before emitting generated code.
     pub fn add_unmapped_source_mapping(&mut self, output: &[u8]) {
         if self.last_position.is_none() {

@@ -2046,7 +2046,10 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 | Expression::TSTypeAssertion(_)
         ) && lhs.span().start == start
         {
-            self.error(diagnostics::invalid_assignment(AssignedBy::Assignment.code(), lhs.span()));
+            self.error(diagnostics::invalid_assignment(
+                AssignedBy::Assignment.code(&lhs),
+                lhs.span(),
+            ));
         }
         // 13.15.5 Destructuring Assignment
         // LeftHandSideExpression = AssignmentExpression
@@ -2058,7 +2061,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             //  `({}) = x;`, `([]) = x;`
             if matches!(lhs, Expression::ObjectExpression(_) | Expression::ArrayExpression(_)) {
                 return self.fatal_error(diagnostics::invalid_assignment(
-                    AssignedBy::Assignment.code(),
+                    AssignedBy::Assignment.code(&lhs),
                     span,
                 ));
             }

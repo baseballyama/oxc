@@ -967,18 +967,23 @@ impl Runtime {
                             })
                             .collect();
 
-                        if context_sub_hosts.is_empty() {
+                        let host_messages = me.linter.run_host(path, dep.source_text);
+                        if context_sub_hosts.is_empty() && host_messages.is_none() {
                             return;
                         }
 
-                        let (mut messages, disable_directives) =
+                        let (mut messages, disable_directives) = if context_sub_hosts.is_empty() {
+                            (Vec::new(), None)
+                        } else {
                             me.linter.run_with_disable_directives::<TIMINGS>(
                                 path,
                                 context_sub_hosts,
                                 allocator_guard,
                                 me.js_allocator_pool(),
                                 rule_timing_store,
-                            );
+                            )
+                        };
+                        messages.extend(host_messages.into_iter().flatten());
 
                         // Store the disable directives for this file
                         if let Some(mut disable_directives) = disable_directives {
@@ -1390,21 +1395,26 @@ impl Runtime {
         source: &mut Source<'a>,
         mut out_sections: Option<&mut SectionContents<'a>>,
     ) -> SmallVec<[Result<ResolvedModuleRecord, Vec<OxcDiagnostic>>; 1]> {
-        let section_sources = if let Some(loader) = PartialLoader::from_ext(ext) {
-            // Partial loaders search the text of the file, so it must be valid UTF-8.
+        // `get_source` checked the file is shorter than 4 GiB.
+        #[expect(clippy::cast_possible_truncation)]
+        let len = source.len() as u32;
+        let source_type = source.source_type();
+        let loader = PartialLoader::from_ext(ext);
+        let section_sources = if loader.is_some() || self.linter.is_hosted(path) {
+            // A host and the partial loaders search the text of the file, so it must be valid UTF-8.
             // `source` records that it is, so the parser does not check the sections again.
             let Ok(source_text) = source.as_str() else {
                 // Callers produce an error for invalid UTF-8
                 return SmallVec::new();
             };
 
-            loader.parse(source_text)
+            self.linter
+                .host_scripts(path, source_text)
+                .or_else(|| loader.map(|loader| loader.parse(source_text)))
+                .unwrap_or_else(|| vec![JavaScriptSource::new(source_type, len)])
         } else {
             // The whole file is 1 section. The parser checks that it's valid UTF-8.
-            // `get_source` checked the file is shorter than 4 GiB.
-            #[expect(clippy::cast_possible_truncation)]
-            let len = source.len() as u32;
-            vec![JavaScriptSource::new(source.source_type(), len)]
+            vec![JavaScriptSource::new(source_type, len)]
         };
 
         let mut section_module_records = SmallVec::<

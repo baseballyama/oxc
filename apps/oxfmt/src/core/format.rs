@@ -9,6 +9,7 @@ use oxc_formatter_core::{FormatContext, FormatSession, Formatted, InputKind, Pri
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
 use oxc_formatter_yaml::YamlFormatOptions;
 
+#[cfg(feature = "napi")]
 use super::options::{
     inject_filepath, inject_opt_in_plugin_payloads, inject_oxfmt_plugin_payload, inject_parser,
     inject_tailwind_plugin_payload, to_prettier,
@@ -17,10 +18,10 @@ use super::options::{
 use super::support::PrettierLanguage;
 use super::{
     embed::dispatcher::ResolvedDispatchConfig,
-    host::HostedLanguage,
+    host::HostFormatters,
     options::{
-        ValidatedOptions, to_oxc_formatter_graphql, to_oxc_formatter_json, to_oxc_formatter_toml,
-        to_oxc_formatter_yaml, to_sort_package_json,
+        ValidatedOptions, to_oxc_formatter, to_oxc_formatter_graphql, to_oxc_formatter_json,
+        to_oxc_formatter_toml, to_oxc_formatter_yaml, to_sort_package_json,
     },
     oxfmtrc::FormatConfig,
     support::{FormatStrategy, NativeLanguage},
@@ -37,6 +38,7 @@ pub struct FormatPlan {
     pub(crate) strategy: FormatStrategy,
     pub(crate) config: Arc<FormatConfig>,
     pub(crate) validated: Arc<ValidatedOptions>,
+    pub(crate) hosts: HostFormatters,
 }
 
 // ---
@@ -120,13 +122,13 @@ impl SourceFormatter {
         }
 
         let allocator = source.allocator();
-        let FormatPlan { path, strategy, config, validated } = plan;
+        let FormatPlan { path, strategy, config, validated, hosts } = plan;
 
         // JS/TS is parsed directly from the `Source`, without copying the source text.
         // The parser checks that the source is valid UTF-8.
         if let FormatStrategy::Native(NativeLanguage::Js(source_type)) = strategy {
             source.set_source_type(source_type);
-            let (source_text, result) = self.format_js(source, &path, &config, validated);
+            let (source_text, result) = self.format_js(source, &path, &config, validated, hosts);
             return FormatResult::new(source_text, result, &config);
         }
 
@@ -164,7 +166,7 @@ impl SourceFormatter {
             }
             FormatStrategy::Native(NativeLanguage::Css(variant)) => {
                 let dispatch_config =
-                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path);
+                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.css_options(variant);
                 oxc_formatter_css::format_with_session(&session, source_text, options)
@@ -184,7 +186,7 @@ impl SourceFormatter {
             }
             FormatStrategy::Native(NativeLanguage::Markdown) => {
                 let dispatch_config =
-                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path);
+                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.markdown_options();
                 oxc_formatter_markdown::format_with_session(&session, source_text, options)
@@ -192,7 +194,7 @@ impl SourceFormatter {
             }
             FormatStrategy::Native(NativeLanguage::Html(variant)) => {
                 let dispatch_config =
-                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path);
+                    ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.htmlish_options(variant);
                 oxc_formatter_htmlish::format_with_session(&session, source_text, options)
@@ -202,7 +204,12 @@ impl SourceFormatter {
                 let options = to_oxc_formatter_toml(&config, core);
                 oxc_formatter_toml::format(allocator, source_text, options).and_then(print)
             }
-            FormatStrategy::Host(hosted) => format_by_host(source_text, &path, &hosted, &config),
+            FormatStrategy::Host(hosted) => {
+                let javascript = to_oxc_formatter(&config, core, validated.sort_imports.clone());
+                hosted
+                    .format(source_text, &path, &config, &javascript)
+                    .map_err(|err| OxcDiagnostic::error(format!("{err}\n[{}]", path.display())))
+            }
             #[cfg(feature = "napi")]
             FormatStrategy::Prettier(language) => {
                 self.format_by_prettier(source_text, &path, language, &config)
@@ -236,11 +243,12 @@ impl SourceFormatter {
         path: &Path,
         config: &Arc<FormatConfig>,
         validated: Arc<ValidatedOptions>,
+        hosts: HostFormatters,
     ) -> (&'a str, Result<String, OxcDiagnostic>) {
         #[cfg(feature = "detect_code_removal")]
         let source_type = source.source_type();
 
-        let dispatch_config = ResolvedDispatchConfig::for_root(Arc::clone(config), validated, path);
+        let dispatch_config = ResolvedDispatchConfig::for_root(Arc::clone(config), validated, path, hosts);
         let session = self.root_session(source.allocator(), &dispatch_config);
         let options = dispatch_config.js_options();
         let FormatReturn { source_text, mut result } =
@@ -282,25 +290,6 @@ impl SourceFormatter {
     ) -> Result<String, OxcDiagnostic> {
         oxc_formatter_yaml::format(allocator, source_text, options).and_then(print)
     }
-}
-
-/// Format a file by its host formatter, with the options Prettier would receive.
-fn format_by_host(
-    source_text: &str,
-    path: &Path,
-    hosted: &HostedLanguage,
-    config: &FormatConfig,
-) -> Result<String, OxcDiagnostic> {
-    let mut options = to_prettier(config);
-    inject_parser(&mut options, hosted.language.parser());
-    inject_filepath(&mut options, path);
-    inject_tailwind_plugin_payload(&mut options, config);
-    inject_opt_in_plugin_payloads(&mut options, hosted.language, config);
-    inject_oxfmt_plugin_payload(&mut options, config, path);
-    hosted
-        .formatter
-        .format(source_text, &options)
-        .map_err(|err| OxcDiagnostic::error(format!("{err}\n[{}]", path.display())))
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {

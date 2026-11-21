@@ -20,15 +20,34 @@ pub enum AssignedBy {
     Update,
     ForIn,
     ForOf,
+    /// The rest element of an object pattern, whose target tsc names apart.
+    ObjectRest,
 }
 
 impl AssignedBy {
-    pub(crate) const fn code(self) -> &'static str {
-        match self {
-            Self::Assignment => "2364",
-            Self::Update => "2357",
-            Self::ForIn => "2406",
-            Self::ForOf => "2487",
+    /// tsc's code for a `target` this cannot assign to, which names an optional chain apart from
+    /// any other expression.
+    pub(crate) fn code(self, target: &Expression<'_>) -> &'static str {
+        self.code_for(matches!(target.get_inner_expression(), Expression::ChainExpression(_)))
+    }
+
+    /// tsc's code for a target that is not an expression, so never an optional chain.
+    pub(crate) const fn non_chain_code(self) -> &'static str {
+        self.code_for(false)
+    }
+
+    const fn code_for(self, optional: bool) -> &'static str {
+        match (self, optional) {
+            (Self::Assignment, false) => "2364",
+            (Self::Assignment, true) => "2779",
+            (Self::Update, false) => "2357",
+            (Self::Update, true) => "2777",
+            (Self::ForIn, false) => "2406",
+            (Self::ForIn, true) => "2780",
+            (Self::ForOf, false) => "2487",
+            (Self::ForOf, true) => "2781",
+            (Self::ObjectRest, false) => "2701",
+            (Self::ObjectRest, true) => "2778",
         }
     }
 }
@@ -65,7 +84,7 @@ impl<'a, C: Config> CoverGrammar<'a, Expression<'a>, C> for SimpleAssignmentTarg
 
 impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget<'a> {
     fn cover((expr, by, parentheses): Assigned<'a>, p: &mut ParserImpl<'a, C>) -> Self {
-        let code = by.code();
+        let code = by.code(&expr);
         match expr {
             Expression::Identifier(ident) => {
                 SimpleAssignmentTarget::AssignmentTargetIdentifier(ident)
@@ -184,13 +203,13 @@ impl<'a, C: Config> CoverGrammar<'a, ArrayExpression<'a>, C> for ArrayAssignment
                                 | Expression::PrivateFieldExpression(_)
                         ) {
                             p.error(diagnostics::invalid_rest_assignment_target(
-                                "2364",
+                                AssignedBy::Assignment.code(&argument),
                                 argument.span(),
                             ));
                         }
                         let target = match p.parenthesized_target_error_span(&argument) {
                             Some(span) => p.fatal_error(diagnostics::invalid_assignment(
-                                AssignedBy::Assignment.code(),
+                                AssignedBy::Assignment.code(&argument),
                                 span,
                             )),
                             None => AssignmentTarget::cover(argument, p),
@@ -217,8 +236,10 @@ impl<'a, C: Config> CoverGrammar<'a, ArrayExpression<'a>, C> for ArrayAssignment
 impl<'a, C: Config> CoverGrammar<'a, Expression<'a>, C> for AssignmentTargetMaybeDefault<'a> {
     fn cover(expr: Expression<'a>, p: &mut ParserImpl<'a, C>) -> Self {
         if let Some(span) = p.parenthesized_target_error_span(&expr) {
-            return p
-                .fatal_error(diagnostics::invalid_assignment(AssignedBy::Assignment.code(), span));
+            return p.fatal_error(diagnostics::invalid_assignment(
+                AssignedBy::Assignment.code(&expr),
+                span,
+            ));
         }
         match expr {
             Expression::AssignmentExpression(assignment_expr) => {
@@ -272,7 +293,7 @@ impl<'a, C: Config> CoverGrammar<'a, ObjectExpression<'a>, C> for ObjectAssignme
                 }
                 ObjectPropertyKind::MethodProperty(property) => {
                     let target = p.fatal_error(diagnostics::invalid_assignment(
-                        AssignedBy::Assignment.code(),
+                        AssignedBy::Assignment.non_chain_code(),
                         property.value.span,
                     ));
                     properties.push(target);
@@ -289,7 +310,7 @@ impl<'a, C: Config> CoverGrammar<'a, ObjectExpression<'a>, C> for ObjectAssignme
                                 | Expression::PrivateFieldExpression(_)
                         ) {
                             p.error(diagnostics::invalid_rest_assignment_target(
-                                "2701",
+                                AssignedBy::ObjectRest.code(&argument),
                                 argument.span(),
                             ));
                         }
@@ -298,7 +319,7 @@ impl<'a, C: Config> CoverGrammar<'a, ObjectExpression<'a>, C> for ObjectAssignme
                         }
                         let target = match p.parenthesized_target_error_span(&argument) {
                             Some(span) => p.fatal_error(diagnostics::invalid_assignment(
-                                AssignedBy::Assignment.code(),
+                                AssignedBy::Assignment.code(&argument),
                                 span,
                             )),
                             None => AssignmentTarget::cover(argument, p),

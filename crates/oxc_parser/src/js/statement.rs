@@ -543,7 +543,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         {
             let by = if self.at(Kind::In) { AssignedBy::ForIn } else { AssignedBy::ForOf };
             return self.fatal_error(diagnostics::invalid_assignment(
-                by.code(),
+                by.code(&init_expression),
                 self.end_span(expr_start),
             ));
         }

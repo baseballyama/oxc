@@ -248,7 +248,8 @@ impl SourceFormatter {
         #[cfg(feature = "detect_code_removal")]
         let source_type = source.source_type();
 
-        let dispatch_config = ResolvedDispatchConfig::for_root(Arc::clone(config), validated, path, hosts);
+        let dispatch_config =
+            ResolvedDispatchConfig::for_root(Arc::clone(config), validated, path, hosts);
         let session = self.root_session(source.allocator(), &dispatch_config);
         let options = dispatch_config.js_options();
         let FormatReturn { source_text, mut result } =

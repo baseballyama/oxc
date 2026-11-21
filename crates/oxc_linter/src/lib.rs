@@ -430,11 +430,19 @@ impl Linter {
     ) -> (Vec<Message>, Option<DisableDirectives>) {
         let ResolvedLinterState {
             mut rules,
-            config,
+            mut config,
             mut external_rules,
             react_compiler_env_options,
         } = self.config.resolve(path);
         let store = self.config.external_plugin_store();
+        if let Some(host) = store.host_reading(path) {
+            let globals = host.linter.globals(path);
+            if !globals.is_empty() {
+                let mut declared = (*config).clone();
+                declared.globals.declare_readonly(globals);
+                config = Arc::new(declared);
+            }
+        }
         if let Some(host) = store.host_for(path) {
             rules = rules
                 .iter()

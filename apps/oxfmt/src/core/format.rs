@@ -169,8 +169,9 @@ impl SourceFormatter {
                     ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.css_options(variant);
-                oxc_formatter_css::format_with_session(&session, source_text, options)
-                    .and_then(print)
+                let result = oxc_formatter_css::format_with_session(&session, source_text, options)
+                    .and_then(print);
+                tailwind_checked(result, &dispatch_config, &path)
             }
             FormatStrategy::Native(NativeLanguage::Yaml) => {
                 let options = to_oxc_formatter_yaml(&config, core);
@@ -189,16 +190,20 @@ impl SourceFormatter {
                     ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.markdown_options();
-                oxc_formatter_markdown::format_with_session(&session, source_text, options)
-                    .and_then(print)
+                let result =
+                    oxc_formatter_markdown::format_with_session(&session, source_text, options)
+                        .and_then(print);
+                tailwind_checked(result, &dispatch_config, &path)
             }
             FormatStrategy::Native(NativeLanguage::Html(variant)) => {
                 let dispatch_config =
                     ResolvedDispatchConfig::for_root(Arc::clone(&config), validated, &path, hosts);
                 let session = self.root_session(allocator, &dispatch_config);
                 let options = dispatch_config.htmlish_options(variant);
-                oxc_formatter_htmlish::format_with_session(&session, source_text, options)
-                    .and_then(print)
+                let result =
+                    oxc_formatter_htmlish::format_with_session(&session, source_text, options)
+                        .and_then(print);
+                tailwind_checked(result, &dispatch_config, &path)
             }
             FormatStrategy::Native(NativeLanguage::Toml) => {
                 let options = to_oxc_formatter_toml(&config, core);
@@ -271,7 +276,7 @@ impl SourceFormatter {
             unreachable!("Code removal detected in `{}`:\n{diff}", path.display());
         }
 
-        (source_text, result)
+        (source_text, tailwind_checked(result, &dispatch_config, path))
     }
 
     /// Format `source_text` as JSON.
@@ -290,6 +295,19 @@ impl SourceFormatter {
         allocator: &'a Allocator,
     ) -> Result<String, OxcDiagnostic> {
         oxc_formatter_yaml::format(allocator, source_text, options).and_then(print)
+    }
+}
+
+/// `result`, unless the host's Tailwind CSS sorter failed for the file, whose classes then stay
+/// unsorted.
+fn tailwind_checked(
+    result: Result<String, OxcDiagnostic>,
+    dispatch_config: &ResolvedDispatchConfig,
+    path: &Path,
+) -> Result<String, OxcDiagnostic> {
+    match dispatch_config.take_tailwind_failure() {
+        Some(failure) => Err(OxcDiagnostic::error(format!("{failure}\n[{}]", path.display()))),
+        None => result,
     }
 }
 

@@ -55,16 +55,13 @@ pub fn to_oxc_formatter_htmlish(
         options.astro_skip_frontmatter = astro.skip_frontmatter.unwrap_or(false);
     }
 
-    // [Oxfmt] sortTailwindcss: collect `class` (and `attributes`) classes for batch sorting.
-    // napi only, like the JS / CSS mappers: the sorter itself is JS-side.
-    #[cfg(feature = "napi")]
-    {
-        options.sort_tailwindcss =
-            config.tailwind_config().map(|tw| oxc_formatter_htmlish::SortTailwindcss {
-                attributes: tw.attributes.unwrap_or_default(),
-                preserve_whitespace: tw.preserve_whitespace.unwrap_or(false),
-            });
-    }
+    // [Oxfmt] sortTailwindcss: collect `class` (and `attributes`) classes for batch sorting
+    // (off for a root without a sorter, `ResolvedDispatchConfig::collects_tailwind`).
+    options.sort_tailwindcss =
+        config.tailwind_config().map(|tw| oxc_formatter_htmlish::SortTailwindcss {
+            attributes: tw.attributes.unwrap_or_default(),
+            preserve_whitespace: tw.preserve_whitespace.unwrap_or(false),
+        });
 
     options
 }

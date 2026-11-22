@@ -2052,23 +2052,23 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         // AssignmentPattern[Yield, Await] :
         //    ObjectAssignmentPattern
         //    ArrayAssignmentPattern
-        if let Some(span) = left_parenthesized_span {
-            //  `({}) = x;`, `([]) = x;`
-            if matches!(lhs, Expression::ObjectExpression(_) | Expression::ArrayExpression(_)) {
-                return self.fatal_error(diagnostics::invalid_assignment(
-                    AssignedBy::Assignment.code(&lhs),
-                    span,
-                ));
-            }
-        }
+        let is_pattern =
+            matches!(lhs, Expression::ObjectExpression(_) | Expression::ArrayExpression(_));
         // A destructuring pattern target is only valid with `=`, not a compound operator.
-        if operator != AssignmentOperator::Assign
-            && matches!(lhs, Expression::ObjectExpression(_) | Expression::ArrayExpression(_))
-        {
+        if operator != AssignmentOperator::Assign && is_pattern {
             self.error(diagnostics::assignment_is_not_simple(lhs.span()));
         }
-        let left =
-            AssignmentTarget::cover((lhs, AssignedBy::Assignment, left_parenthesized_span), self);
+        let left = match left_parenthesized_span {
+            //  `({}) = x;`, `([]) = x;`
+            Some(span) if is_pattern => {
+                let code = AssignedBy::Assignment.code(&lhs);
+                AssignmentTarget::from(super::grammar::unassignable(self, code, span))
+            }
+            _ => AssignmentTarget::cover(
+                (lhs, AssignedBy::Assignment, left_parenthesized_span),
+                self,
+            ),
+        };
         self.bump_any();
         let right =
             self.parse_assignment_expression_or_higher_impl(allow_return_type_in_arrow_function);

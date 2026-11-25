@@ -2062,7 +2062,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             //  `({}) = x;`, `([]) = x;`
             Some(span) if is_pattern => {
                 let code = AssignedBy::Assignment.code(&lhs);
-                AssignmentTarget::from(super::grammar::unassignable(self, code, span))
+                AssignmentTarget::from(super::grammar::unassignable(self, code, span, lhs))
             }
             _ => AssignmentTarget::cover(
                 (lhs, AssignedBy::Assignment, left_parenthesized_span),

@@ -52,15 +52,17 @@ impl AssignedBy {
     }
 }
 
-/// A target that cannot be assigned: the error, which the parse goes on after, and a name over the
-/// target's span in its place, so the tree still holds the functions around it.
+/// The target `expr` that cannot be assigned: the error, which the parse goes on after, and a member
+/// of it with no name in its place, so the tree still holds what is in and around it.
 pub(super) fn unassignable<'a, C: Config>(
     p: &mut ParserImpl<'a, C>,
     code: &'static str,
     span: Span,
+    expr: Expression<'a>,
 ) -> SimpleAssignmentTarget<'a> {
     p.error(diagnostics::invalid_assignment(code, span));
-    SimpleAssignmentTarget::new_assignment_target_identifier(span, "", p)
+    let property = IdentifierName::new(Span::empty(span.end), "", p);
+    SimpleAssignmentTarget::new_static_member_expression(span, expr, property, false, p)
 }
 
 impl<'a, C: Config> CoverGrammar<'a, Expression<'a>, C> for AssignmentTarget<'a> {
@@ -107,8 +109,8 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
             Expression::ParenthesizedExpression(expr) => {
                 let span = parentheses.unwrap_or(expr.span);
                 match expr.unbox().expression {
-                    Expression::ObjectExpression(_) | Expression::ArrayExpression(_) => {
-                        unassignable(p, code, span)
+                    expr @ (Expression::ObjectExpression(_) | Expression::ArrayExpression(_)) => {
+                        unassignable(p, code, span, expr)
                     }
                     expr => SimpleAssignmentTarget::cover((expr, by, Some(span)), p),
                 }
@@ -120,7 +122,12 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
                 | Expression::PrivateFieldExpression(_) => {
                     SimpleAssignmentTarget::TSAsExpression(expr)
                 }
-                _ => unassignable(p, code, parentheses.unwrap_or(expr.span())),
+                _ => unassignable(
+                    p,
+                    code,
+                    parentheses.unwrap_or(expr.span()),
+                    Expression::TSAsExpression(expr),
+                ),
             },
             Expression::TSSatisfiesExpression(expr) => {
                 match expr.expression.get_inner_expression() {
@@ -130,7 +137,12 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
                     | Expression::PrivateFieldExpression(_) => {
                         SimpleAssignmentTarget::TSSatisfiesExpression(expr)
                     }
-                    _ => unassignable(p, code, parentheses.unwrap_or(expr.span())),
+                    _ => unassignable(
+                        p,
+                        code,
+                        parentheses.unwrap_or(expr.span()),
+                        Expression::TSSatisfiesExpression(expr),
+                    ),
                 }
             }
             Expression::TSNonNullExpression(expr) => match expr.expression.get_inner_expression() {
@@ -140,7 +152,12 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
                 | Expression::PrivateFieldExpression(_) => {
                     SimpleAssignmentTarget::TSNonNullExpression(expr)
                 }
-                _ => unassignable(p, code, parentheses.unwrap_or(expr.span())),
+                _ => unassignable(
+                    p,
+                    code,
+                    parentheses.unwrap_or(expr.span()),
+                    Expression::TSNonNullExpression(expr),
+                ),
             },
             Expression::TSTypeAssertion(expr) => match expr.expression.get_inner_expression() {
                 Expression::Identifier(_)
@@ -149,7 +166,12 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
                 | Expression::PrivateFieldExpression(_) => {
                     SimpleAssignmentTarget::TSTypeAssertion(expr)
                 }
-                _ => unassignable(p, code, parentheses.unwrap_or(expr.span())),
+                _ => unassignable(
+                    p,
+                    code,
+                    parentheses.unwrap_or(expr.span()),
+                    Expression::TSTypeAssertion(expr),
+                ),
             },
             Expression::TSInstantiationExpression(expr) => {
                 p.fatal_error(diagnostics::invalid_lhs_assignment(expr.span()))
@@ -158,7 +180,7 @@ impl<'a, C: Config> CoverGrammar<'a, Assigned<'a>, C> for SimpleAssignmentTarget
                 let span = parentheses
                     .or_else(|| p.parenthesized_target_error_span(&expr))
                     .unwrap_or(expr.span());
-                unassignable(p, code, span)
+                unassignable(p, code, span, expr)
             }
         }
     }
@@ -209,11 +231,10 @@ impl<'a, C: Config> CoverGrammar<'a, ArrayExpression<'a>, C> for ArrayAssignment
                             ));
                         }
                         let target = match p.parenthesized_target_error_span(&argument) {
-                            Some(span) => AssignmentTarget::from(unassignable(
-                                p,
-                                AssignedBy::Assignment.code(&argument),
-                                span,
-                            )),
+                            Some(span) => {
+                                let code = AssignedBy::Assignment.code(&argument);
+                                AssignmentTarget::from(unassignable(p, code, span, argument))
+                            }
                             None => AssignmentTarget::cover(argument, p),
                         };
                         rest = Some(AssignmentTargetRest::boxed(span, target, p));
@@ -239,7 +260,7 @@ impl<'a, C: Config> CoverGrammar<'a, Expression<'a>, C> for AssignmentTargetMayb
     fn cover(expr: Expression<'a>, p: &mut ParserImpl<'a, C>) -> Self {
         if let Some(span) = p.parenthesized_target_error_span(&expr) {
             let code = AssignedBy::Assignment.code(&expr);
-            return Self::from(AssignmentTarget::from(unassignable(p, code, span)));
+            return Self::from(AssignmentTarget::from(unassignable(p, code, span, expr)));
         }
         match expr {
             Expression::AssignmentExpression(assignment_expr) => {
@@ -318,11 +339,10 @@ impl<'a, C: Config> CoverGrammar<'a, ObjectExpression<'a>, C> for ObjectAssignme
                             p.error(diagnostics::rest_element_trailing_comma(span));
                         }
                         let target = match p.parenthesized_target_error_span(&argument) {
-                            Some(span) => AssignmentTarget::from(unassignable(
-                                p,
-                                AssignedBy::Assignment.code(&argument),
-                                span,
-                            )),
+                            Some(span) => {
+                                let code = AssignedBy::Assignment.code(&argument);
+                                AssignmentTarget::from(unassignable(p, code, span, argument))
+                            }
                             None => AssignmentTarget::cover(argument, p),
                         };
                         rest = Some(AssignmentTargetRest::boxed(span, target, p));

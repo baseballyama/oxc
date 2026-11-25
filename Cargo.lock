@@ -1925,6 +1925,7 @@ dependencies = [
  "pico-args",
  "rustc-hash",
  "smallvec",
+ "zmij_ecma",
 ]
 
 [[package]]

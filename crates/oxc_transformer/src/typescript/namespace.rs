@@ -282,6 +282,11 @@ impl<'a> TypeScriptNamespace<'a> {
                         | Declaration::TSGlobalDeclaration(_) => {}
                     }
                 }
+                // TypeScript's emit drops a re-export in a namespace (an error, TS1194, that
+                // only its checker reports).
+                Statement::ExportNamedDeclaration(_)
+                | Statement::ExportFromDeclaration(_)
+                | Statement::ExportAllDeclaration(_) => {}
                 _ => new_stmts.push(stmt),
             }
         }

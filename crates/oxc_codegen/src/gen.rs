@@ -874,7 +874,7 @@ impl Gen for Function<'_> {
     fn r#gen(&self, p: &mut Codegen, ctx: Context) {
         let n = p.code_len();
         let wrap = self.is_expression()
-            && ((p.start_of_stmt == n || p.start_of_default_export == n) || self.pife);
+            && ((p.start_of_stmt == n || p.start_of_default_export == n) || p.wraps_pife(self.pife));
         let ctx = ctx.and_forbid_call(false);
         p.wrap(wrap, |p| {
             // `pife` wrap: emit leading comments inside the `(`, so the
@@ -1557,7 +1557,13 @@ impl GenExpr for ParenthesizedExpression<'_> {
     const COMMENTS: CommentPlace = CommentPlace::Inner;
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
-        self.expression.print_expr(p, precedence, ctx);
+        if p.options.parentheses_as_written {
+            p.print_ascii_byte(b'(');
+            self.expression.print_expr(p, Precedence::Lowest, ctx & Context::TYPESCRIPT);
+            p.print_ascii_byte(b')');
+        } else {
+            self.expression.print_expr(p, precedence, ctx);
+        }
     }
 }
 
@@ -2149,7 +2155,7 @@ impl GenExpr for ArrowFunctionExpression<'_> {
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
         // Wrap arrows in a `for` init: JavaScriptCore rejects an `in` in their params or block
         // body there (https://bugs.webkit.org/show_bug.cgi?id=313669).
-        let wrap = precedence >= Precedence::Assign || self.pife || ctx.forbid_in();
+        let wrap = precedence >= Precedence::Assign || p.wraps_pife(self.pife) || ctx.forbid_in();
         // Params and body are either wrapped or outside a `for` init, so `in` is allowed.
         let inner_ctx = ctx & Context::FORBID_IN.not();
         p.wrap(wrap, |p| {

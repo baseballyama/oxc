@@ -731,14 +731,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
     ///   return [no `LineTerminator` here] Expression[+In, ?Yield, ?Await] ;
     fn parse_return_statement(&mut self) -> Statement<'a> {
         let start = self.cur_start();
-        self.bump_any(); // advance `return`
-        let argument = if self.eat(Kind::Semicolon) || self.can_insert_semicolon() {
-            None
-        } else {
-            let expr = self.context_add(Context::In, ParserImpl::parse_expr);
-            self.asi();
-            Some(expr)
-        };
+        // Reported before the argument, so an error inside the argument does not hide it.
         if !self.ctx.has_return() {
             let span = Span::sized(start, 6);
             // Class static blocks enable `NewTarget` but disable `Return`.
@@ -750,6 +743,14 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 self.error(diagnostics::return_statement_only_in_function_body(span));
             }
         }
+        self.bump_any(); // advance `return`
+        let argument = if self.eat(Kind::Semicolon) || self.can_insert_semicolon() {
+            None
+        } else {
+            let expr = self.context_add(Context::In, ParserImpl::parse_expr);
+            self.asi();
+            Some(expr)
+        };
         Statement::new_return_statement(self.end_span(start), argument, self)
     }
 

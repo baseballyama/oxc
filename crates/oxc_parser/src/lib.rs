@@ -2375,4 +2375,14 @@ mod test {
             .collect::<Vec<_>>();
         assert_eq!(tokens, [(Kind::TemplateHead, 0, 3), (Kind::RCurly, 3, 4)]);
     }
+
+    #[test]
+    fn a_return_outside_a_function_is_reported_before_an_error_in_its_argument() {
+        for source in ["return 1 2", "return )", "if (a) return 1 2", "{ return 1 2 }"] {
+            let allocator = Allocator::default();
+            let ret = Parser::new(&allocator, source, SourceType::mjs()).parse();
+            let first = ret.diagnostics.first().expect("an error");
+            assert_eq!(first.code.number.as_deref(), Some("1108"), "{source}");
+        }
+    }
 }

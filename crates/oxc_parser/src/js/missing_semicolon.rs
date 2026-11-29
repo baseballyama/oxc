@@ -213,7 +213,7 @@ mod test {
     use oxc_allocator::Allocator;
     use oxc_span::SourceType;
 
-    use crate::Parser;
+    use crate::{ParseOptions, Parser};
 
     #[test]
     fn suggestions_compare_case_as_javascript_does() {
@@ -241,6 +241,20 @@ mod test {
                 |keyword| format!("Unknown keyword or identifier. Did you mean '{keyword}'?"),
             );
             assert_eq!(message.as_deref(), Some(expected.as_str()), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_parenthesized_name_misses_a_semicolon() {
+        // tsc reports `;` expected at the token after `(a)`, not the name as a keyword.
+        for source in ["(a) 1", "((a)) 1", "(a) /* c */ 1"] {
+            let allocator = Allocator::default();
+            let options = ParseOptions { preserve_parens: false, ..ParseOptions::default() };
+            let ret =
+                Parser::new(&allocator, source, SourceType::ts()).with_options(options).parse();
+            let error = ret.diagnostics.first().expect("an error");
+            let label = error.labels.as_ref().first().expect("a label");
+            assert_eq!(label.offset() as usize, source.rfind('1').unwrap(), "{source}");
         }
     }
 }

@@ -330,7 +330,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         start: u32,
         expression: Expression<'a>,
     ) -> Statement<'a> {
+        // A parenthesized name is not one tsc reads as a misspelled keyword.
         if let Expression::Identifier(identifier) = &expression
+            && identifier.span.start == start
             && !self.at(Kind::Semicolon)
             && !self.can_insert_semicolon()
         {

@@ -5,9 +5,12 @@ use std::path::Path;
 
 use ignore::gitignore::Gitignore;
 
+use oxc_diagnostics::OxcDiagnostic;
+use serde_json::Value;
+
 use crate::core::{
-    ConfigScopes, FormatResult, ResolveOutcome, SourceFormatter, build_global_ignore_matchers,
-    host::HostFormatters, is_ignored, resolve_ignore_paths,
+    ConfigResolver, ConfigScopes, FormatResult, ResolveOutcome, SourceFormatter,
+    build_global_ignore_matchers, host::HostFormatters, is_ignored, resolve_ignore_paths, utils,
 };
 
 /// The configuration of every document below one directory, loaded once.
@@ -72,5 +75,42 @@ impl DocumentFormatter {
         let mut names = crate::core::config_discovery().config_file_names();
         names.extend([".editorconfig", ".prettierignore"]);
         names
+    }
+}
+
+/// The text of the document at `path` formatted with `options`, oxfmt's configuration as JSON.
+///
+/// As the JavaScript `format()` does, it reads no configuration or ignore file, and a relative
+/// path, in `options` or `path`, resolves against `cwd`.
+///
+/// # Errors
+/// The options do not validate, oxfmt does not format the file type or the options disable it, or
+/// the text does not parse.
+pub fn format_with_options(
+    path: &Path,
+    text: &str,
+    options: Value,
+    cwd: &Path,
+    hosts: HostFormatters,
+) -> Result<String, Vec<OxcDiagnostic>> {
+    let error = |message: String| vec![OxcDiagnostic::error(message)];
+    let path = utils::normalize_relative_path(cwd, path);
+    let resolver = ConfigResolver::from_options(options, cwd, hosts)
+        .map_err(|err| error(format!("Failed to parse configuration: {err}")))?;
+    let strategy = resolver
+        .classify(&path, None)
+        .ok_or_else(|| error(format!("Unsupported file type: {}", path.display())))?;
+    let plan = match resolver.resolve(&path, strategy).map_err(error)? {
+        ResolveOutcome::Format(plan) => plan,
+        ResolveOutcome::MissingPlugin(plugin) => {
+            return Err(error(format!(
+                "Cannot format `.{plugin}`: `{plugin}` plugin is not enabled in resolved config: {}",
+                path.display()
+            )));
+        }
+    };
+    match SourceFormatter::new(1).format(text, plan) {
+        FormatResult::Success { code, .. } => Ok(code),
+        FormatResult::Error(errors) => Err(errors),
     }
 }

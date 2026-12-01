@@ -1,0 +1,51 @@
+---
+source: crates/oxc_formatter/tests/fixtures/mod.rs
+---
+==================== Input ====================
+let a = 1; // next line 
+let b = 2; // byte order mark ﻿
+/* a b */
+let c;
+/*
+ * a  b
+ * c
+ */
+let d;
+/* a
+  b c */
+let e;
+
+==================== Output ====================
+------------------
+{ printWidth: 80 }
+------------------
+let a = 1; // next line 
+let b = 2; // byte order mark
+/* a b */
+let c;
+/*
+ * a  b
+ * c
+ */
+let d;
+/* a
+  b c */
+let e;
+
+-------------------
+{ printWidth: 100 }
+-------------------
+let a = 1; // next line 
+let b = 2; // byte order mark
+/* a b */
+let c;
+/*
+ * a  b
+ * c
+ */
+let d;
+/* a
+  b c */
+let e;
+
+===================== End =====================

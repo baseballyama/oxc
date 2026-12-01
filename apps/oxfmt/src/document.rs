@@ -94,18 +94,19 @@ pub fn format_with_options(
     hosts: HostFormatters,
 ) -> Result<String, Vec<OxcDiagnostic>> {
     let error = |message: String| vec![OxcDiagnostic::error(message)];
+    // Messages name the file as the caller did.
+    let name = path.display();
     let path = utils::normalize_relative_path(cwd, path);
     let resolver = ConfigResolver::from_options(options, cwd, hosts)
         .map_err(|err| error(format!("Failed to parse configuration: {err}")))?;
     let strategy = resolver
         .classify(&path, None)
-        .ok_or_else(|| error(format!("Unsupported file type: {}", path.display())))?;
+        .ok_or_else(|| error(format!("Unsupported file type: {name}")))?;
     let plan = match resolver.resolve(&path, strategy).map_err(error)? {
         ResolveOutcome::Format(plan) => plan,
         ResolveOutcome::MissingPlugin(plugin) => {
             return Err(error(format!(
-                "Cannot format `.{plugin}`: `{plugin}` plugin is not enabled in resolved config: {}",
-                path.display()
+                "Cannot format `.{plugin}`: `{plugin}` plugin is not enabled in resolved config: {name}"
             )));
         }
     };

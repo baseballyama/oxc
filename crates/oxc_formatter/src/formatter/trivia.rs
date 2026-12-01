@@ -79,9 +79,9 @@
 //! 3. Preserves comment relationships and spacing
 //! 4. Advances cursor for processed comments
 use oxc_ast::{Comment, CommentContent, CommentKind};
-use oxc_formatter_core::{LINE_TERMINATORS, SourceText, arena_cow_str, normalize_newlines};
+use oxc_formatter_core::{SourceText, arena_cow_str, normalize_newlines};
 use oxc_span::Span;
-use oxc_syntax::line_terminator::LineTerminatorSplitter;
+use oxc_syntax::{identifier::is_white_space, line_terminator::is_line_terminator};
 
 use crate::{JsLabels, write};
 
@@ -564,16 +564,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
             }
             if comment.is_multiline_block() {
                 if is_alignable_comment(content) {
-                    let mut lines = LineTerminatorSplitter::new(content);
+                    let mut lines = comment_lines(content);
                     // `unwrap` is safe because `content` contains at least one line.
                     let first_line = lines.next().unwrap();
-                    write!(f, [text(first_line.trim_end())]);
+                    write!(f, [text(trim_end(first_line))]);
 
                     let is_jsdoc = is_jsdoc_comment(comment);
 
                     // Indent the remaining lines by one space so that all `*` are aligned.
                     for line in lines {
-                        let trimmed = line.trim();
+                        let trimmed = trim_end(trim_start(line));
                         write!(f, [hard_line_break(), " ", text(trimmed)]);
                         // Keep a Markdown hard line break in JSDoc, as 2 trailing spaces
                         if is_jsdoc && trimmed != "*" && line.ends_with("  ") {
@@ -581,11 +581,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
                         }
                     }
                 } else {
-                    let normalized = normalize_newlines(content, LINE_TERMINATORS);
+                    // Prettier reads only `\r\n` and `\r` as line endings to normalize.
+                    let normalized = normalize_newlines(content, ['\r']);
                     write!(f, [text(arena_cow_str(&normalized, f))]);
                 }
             } else {
-                write!(f, [text(content.trim_end())]);
+                write!(f, [text(trim_end(content))]);
             }
         }
 
@@ -647,7 +648,35 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentBeforeContent<'_> {
 /// "#)));
 /// ```
 fn is_alignable_comment(lines: &str) -> bool {
-    LineTerminatorSplitter::new(lines).skip(1).all(|line| line.trim_start().starts_with('*'))
+    let mut lines = comment_lines(lines).skip(1).peekable();
+    lines.peek().is_some() && lines.all(|line| trim_start(line).starts_with('*'))
+}
+
+/// The lines of a comment as Prettier splits them: at `\n`, after it reads `\r\n` and `\r` as
+/// `\n`. A line or paragraph separator stays in its line.
+fn comment_lines(mut text: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+        let Some(at) = text.find(['\r', '\n']) else {
+            return Some(std::mem::take(&mut text));
+        };
+        let line = &text[..at];
+        let width = if text[at..].starts_with("\r\n") { 2 } else { 1 };
+        text = &text[at + width..];
+        Some(line)
+    })
+}
+
+/// JavaScript's `trimStart`, which Prettier trims a comment's lines with.
+fn trim_start(text: &str) -> &str {
+    text.trim_start_matches(|c| is_white_space(c) || is_line_terminator(c))
+}
+
+/// JavaScript's `trimEnd`.
+fn trim_end(text: &str) -> &str {
+    text.trim_end_matches(|c| is_white_space(c) || is_line_terminator(c))
 }
 
 /// A multi-line block comment that [`is_alignable_comment`].

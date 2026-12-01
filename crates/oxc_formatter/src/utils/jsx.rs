@@ -220,7 +220,8 @@ impl<'a> JsxWord<'a> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for JsxWord<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [text_without_whitespace(self.text)]);
+        // A form feed is no JSX whitespace, so it is part of a word.
+        write!(f, [text(self.text)]);
     }
 }
 

@@ -1,0 +1,21 @@
+---
+source: crates/oxc_formatter/tests/fixtures/mod.rs
+---
+==================== Input ====================
+let a = <div></div>;
+let b = <div>ab  c</div>;
+
+==================== Output ====================
+------------------
+{ printWidth: 80 }
+------------------
+let a = <div></div>;
+let b = <div>ab  c</div>;
+
+-------------------
+{ printWidth: 100 }
+-------------------
+let a = <div></div>;
+let b = <div>ab  c</div>;
+
+===================== End =====================

@@ -231,7 +231,6 @@ pub enum ResolveOutcome {
     /// The file's parser requires a plugin that the resolved config did NOT enable.
     /// The payload carries the missing config key (e.g. `"svelte"`)
     /// so callers can construct a friendly error or log message.
-    #[cfg_attr(not(feature = "napi"), expect(dead_code))]
     MissingPlugin(&'static str),
 }
 
@@ -347,6 +346,17 @@ impl ConfigResolver {
             editorconfig,
             hosts,
         }
+    }
+
+    /// A resolver of `options`, a configuration given as JSON rather than read from a file, whose
+    /// relative paths resolve against `cwd`, as the JavaScript `format()` reads its options.
+    ///
+    /// # Errors
+    /// Returns error if the options do not deserialize or validate.
+    pub fn from_options(options: Value, cwd: &Path, hosts: HostFormatters) -> Result<Self, String> {
+        let mut resolver = Self::new(options, Some(cwd.to_path_buf()), None, hosts);
+        resolver.build_and_validate()?;
+        Ok(resolver)
     }
 
     /// Returns the directory containing the config file, if any was loaded.

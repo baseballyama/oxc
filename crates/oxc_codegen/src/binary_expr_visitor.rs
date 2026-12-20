@@ -136,6 +136,10 @@ impl<'a> BinaryExpressionVisitor<'a> {
             };
 
             p.binary_expr_stack.push(v);
+            p.add_pending_start(match left_binary {
+                Binaryish::Binary(e) => e.span,
+                Binaryish::Logical(e) => e.span,
+            });
             v = BinaryExpressionVisitor {
                 e: left_binary,
                 precedence: v.left_precedence,
@@ -173,7 +177,7 @@ impl<'a> BinaryExpressionVisitor<'a> {
                 && self.ctx.intersects(Context::FORBID_IN));
 
         if self.wrap {
-            p.print_ascii_byte(b'(');
+            p.print_wrapping_parenthesis();
         }
         p.hook_open();
         if self.wrap {

@@ -67,6 +67,14 @@ pub trait GenExpr: GetSpan {
         Self::COMMENTS
     }
 
+    /// Whether the first byte this expression prints maps to its start. esrap wraps a sequence
+    /// in parentheses that take its start, so the first expression of one keeps its own, and it
+    /// prints parentheses of no node of their own.
+    #[inline]
+    fn maps_start(&self) -> bool {
+        true
+    }
+
     /// Generate code for an expression, respecting operator precedence.
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context);
 
@@ -83,6 +91,9 @@ pub trait GenExpr: GetSpan {
                 }
                 true
             };
+        if self.maps_start() {
+            p.add_pending_start(self.span());
+        }
         self.gen_expr(p, precedence, ctx);
         if reported {
             p.hook_after(self.span());
@@ -1396,6 +1407,10 @@ impl Gen for ExportDefaultDeclarationKind<'_> {
 }
 
 impl GenExpr for Expression<'_> {
+    fn maps_start(&self) -> bool {
+        !matches!(self, Self::SequenceExpression(_) | Self::ParenthesizedExpression(_))
+    }
+
     /// The expression it holds places its comments when it prints them as an expression; one it
     /// prints as a node gets them here.
     fn comment_place(&self) -> CommentPlace {
@@ -1538,6 +1553,10 @@ impl GenExpr for Expression<'_> {
 
 impl GenExpr for ParenthesizedExpression<'_> {
     const COMMENTS: CommentPlace = CommentPlace::Inner;
+
+    fn maps_start(&self) -> bool {
+        false
+    }
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
         if p.options.parentheses_as_written {
@@ -2204,15 +2223,25 @@ impl GenExpr for UnaryExpression<'_> {
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
         p.wrap(precedence >= self.precedence(), |p| {
             let operator = self.operator.as_str();
+            // What follows the operator maps to the source right after it, as esrap maps it.
+            #[expect(clippy::cast_possible_truncation)]
+            let after = (!self.span.is_empty())
+                .then(|| Span::new(self.span.start + operator.len() as u32, self.span.end));
             if self.operator.is_keyword() {
                 p.print_space_before_identifier();
                 p.add_source_mapping(self.span);
                 p.print_str(operator);
+                if let Some(after) = after {
+                    p.add_source_mapping(after);
+                }
                 p.print_soft_space();
             } else {
                 p.print_space_before_operator(self.operator.into());
                 p.add_source_mapping(self.span);
                 p.print_str(operator);
+                if let Some(after) = after {
+                    p.add_source_mapping(after);
+                }
                 p.prev_op = Some(self.operator.into());
                 p.prev_op_end = p.code().len();
             }
@@ -2532,6 +2561,10 @@ impl Gen for AssignmentTargetRest<'_> {
 
 impl GenExpr for SequenceExpression<'_> {
     const COMMENTS: CommentPlace = CommentPlace::InsideParentheses;
+
+    fn maps_start(&self) -> bool {
+        false
+    }
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
         p.wrap(precedence >= self.precedence(), |p| {

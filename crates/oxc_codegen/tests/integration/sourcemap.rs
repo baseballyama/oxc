@@ -364,6 +364,75 @@ fn removed_paren_maps_to_inner_token() {
     assert_eq!((at_start[0].src.line, at_start[0].src.col), (0, 17), "`c` maps to the source `c`");
 }
 
+/// The tokens of `source_text` printed after `edit` changes the expression of its first
+/// statement, which must be `x = ...;`.
+fn edited_tokens(source_text: &str, edit: impl FnOnce(&mut Expression)) -> Vec<Mapping> {
+    let allocator = Allocator::default();
+    let ret = Parser::new(&allocator, source_text, SourceType::mjs()).parse();
+    assert!(ret.diagnostics.is_empty(), "parse errors: {:?}", ret.diagnostics);
+    let mut program = ret.program;
+    let Statement::ExpressionStatement(statement) = &mut program.body[0] else {
+        unreachable!("the first statement is an expression")
+    };
+    let Expression::AssignmentExpression(assignment) = &mut statement.expression else {
+        unreachable!("the expression is an assignment")
+    };
+    edit(&mut assignment.right);
+    Codegen::new()
+        .with_options(default_options())
+        .build(&program)
+        .map
+        .expect("sourcemap should be generated")
+        .get_tokens()
+        .map(|token| Mapping {
+            dst: pos(token.get_dst_line(), token.get_dst_col()),
+            src: pos(token.get_src_line(), token.get_src_col()),
+        })
+        .collect()
+}
+
+fn unlocate_identifier(expression: &mut Expression) {
+    let Expression::Identifier(identifier) = expression else { unreachable!("an identifier") };
+    identifier.span = Span::default();
+}
+
+// A node maps its start at its first printed token, even when that token has no position.
+#[test]
+fn a_node_maps_its_start_at_a_first_token_without_one() {
+    let tokens = edited_tokens("x = foo(bar);", |e| {
+        let Expression::CallExpression(call) = e else { unreachable!("a call") };
+        unlocate_identifier(&mut call.callee);
+    });
+    assert!(has_mapping(&tokens, pos(0, 4), pos(0, 4)), "the call maps at `foo`");
+}
+
+// A start waiting for its token passes over the parenthesis that wraps the node.
+#[test]
+fn a_node_start_passes_over_its_wrapping_parenthesis() {
+    let tokens = edited_tokens("x = (a || b) && c;", |e| {
+        let Expression::LogicalExpression(and) = e else { unreachable!("`&&`") };
+        let Expression::ParenthesizedExpression(parenthesized) = &mut and.left else {
+            unreachable!("`(a || b)`")
+        };
+        let Expression::LogicalExpression(or) = &mut parenthesized.expression else {
+            unreachable!("`||`")
+        };
+        unlocate_identifier(&mut or.left);
+    });
+    assert!(has_mapping(&tokens, pos(0, 5), pos(0, 5)), "`a || b` maps at `a`");
+    assert!(!has_mapping(&tokens, pos(0, 5), pos(0, 4)), "not at the parenthesis");
+}
+
+// A unary operator maps the position after it, at its operand.
+#[test]
+fn a_unary_operator_maps_its_operand_position() {
+    let tokens = edited_tokens("x = -foo;", |e| {
+        let Expression::UnaryExpression(unary) = e else { unreachable!("a unary") };
+        unlocate_identifier(&mut unary.argument);
+    });
+    assert!(has_mapping(&tokens, pos(0, 5), pos(0, 5)), "the operand maps after `-`");
+}
+
 #[test]
 #[cfg(all(not(target_endian = "big"), target_pointer_width = "64"))] // we run big endian tests on docker that does not have node installed; skip 32-bit as well
 fn stacktrace_is_correct() {

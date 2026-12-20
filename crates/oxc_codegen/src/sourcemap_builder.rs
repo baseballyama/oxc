@@ -84,6 +84,9 @@ pub struct SourcemapBuilder<'a> {
     /// Most calls to this method access positions in increasing order (e.g., when mapping source tokens linearly),
     /// so we can avoid unnecessary binary searches by advancing linearly from this cached index.
     last_line_lookup: u32,
+    /// Starts of nodes being printed, each with the output length when it began: each maps the
+    /// first byte printed after it that is not whitespace.
+    pending: Vec<(usize, u32)>,
 }
 
 impl<'a> SourcemapBuilder<'a> {
@@ -104,7 +107,43 @@ impl<'a> SourcemapBuilder<'a> {
             generated_line: 0,
             generated_column: 0,
             last_line_lookup: 0,
+            pending: Vec::new(),
         }
+    }
+
+    /// Map the start of a node that begins printing now to the first byte printed that is not
+    /// whitespace.
+    pub fn add_pending_start(&mut self, output: &[u8], position: u32) {
+        self.pending.push((output.len(), position));
+    }
+
+    /// `output` ends in the `(` that wraps a node, so the starts that nothing but whitespace
+    /// precedes are of that node and map what follows.
+    pub fn skip_pending(&mut self, output: &[u8]) {
+        let parenthesis = output.len() - 1;
+        for pending in &mut self.pending {
+            if output[pending.0..parenthesis].iter().all(u8::is_ascii_whitespace) {
+                pending.0 = output.len();
+            }
+        }
+    }
+
+    /// Add the pending starts, in the order they began; one with nothing but whitespace printed
+    /// since maps here.
+    pub fn flush_pending(&mut self, output: &[u8]) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending);
+        for &(from, position) in &pending {
+            let at = output[from..]
+                .iter()
+                .position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+                .map_or(output.len(), |i| from + i);
+            self.add_mapping(&output[..at], position, None);
+        }
+        self.pending = pending;
+        self.pending.clear();
     }
 
     pub fn into_sourcemap(self) -> oxc_sourcemap::SourceMap<'a> {
@@ -157,6 +196,11 @@ impl<'a> SourcemapBuilder<'a> {
     }
 
     pub fn add_source_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
+        self.flush_pending(output);
+        self.add_mapping(output, position, name);
+    }
+
+    fn add_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
         self.update_generated_line_and_column(output);
         // A position mapped again where something was printed since is another token, such as
         // the argument of a call that starts at that argument, so it keeps its own mapping.

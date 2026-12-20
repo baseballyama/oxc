@@ -85,8 +85,25 @@ pub struct SourcemapBuilder<'a> {
     /// so we can avoid unnecessary binary searches by advancing linearly from this cached index.
     last_line_lookup: u32,
     /// Starts of nodes being printed, each with the output length when it began: each maps the
-    /// first byte printed after it that is not whitespace.
+    /// first byte printed after it that is not whitespace or a comment.
     pending: Vec<(usize, u32)>,
+}
+
+/// The offset of the first byte from `from` on that is not whitespace or in a comment, which is
+/// where the next token begins: a token never starts with `/*` or `//`.
+fn first_token(output: &[u8], mut from: usize) -> usize {
+    loop {
+        match output.get(from..) {
+            Some([b' ' | b'\t' | b'\n' | b'\r', ..]) => from += 1,
+            Some([b'/', b'*', rest @ ..]) => {
+                from += 2 + rest.windows(2).position(|w| w == b"*/").map_or(rest.len(), |i| i + 2);
+            }
+            Some([b'/', b'/', rest @ ..]) => {
+                from += 2 + rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
+            }
+            _ => return from.min(output.len()),
+        }
+    }
 }
 
 impl<'a> SourcemapBuilder<'a> {
@@ -117,29 +134,26 @@ impl<'a> SourcemapBuilder<'a> {
         self.pending.push((output.len(), position));
     }
 
-    /// `output` ends in the `(` that wraps a node, so the starts that nothing but whitespace
-    /// precedes are of that node and map what follows.
+    /// `output` ends in the `(` that wraps a node, so the starts that nothing but whitespace and
+    /// comments precede are of that node and map what follows.
     pub fn skip_pending(&mut self, output: &[u8]) {
         let parenthesis = output.len() - 1;
         for pending in &mut self.pending {
-            if output[pending.0..parenthesis].iter().all(u8::is_ascii_whitespace) {
+            if first_token(output, pending.0) == parenthesis {
                 pending.0 = output.len();
             }
         }
     }
 
-    /// Add the pending starts, in the order they began; one with nothing but whitespace printed
-    /// since maps here.
+    /// Add the pending starts, in the order they began; one with nothing but whitespace and
+    /// comments printed since maps here.
     pub fn flush_pending(&mut self, output: &[u8]) {
         if self.pending.is_empty() {
             return;
         }
         let pending = std::mem::take(&mut self.pending);
         for &(from, position) in &pending {
-            let at = output[from..]
-                .iter()
-                .position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
-                .map_or(output.len(), |i| from + i);
+            let at = first_token(output, from);
             self.add_mapping(&output[..at], position, None);
         }
         self.pending = pending;
@@ -819,6 +833,21 @@ mod test {
                     assert_eq!(&tables.columns[start..start + 3], &[2, 2, 2]);
                 }
             }
+        }
+    }
+
+    // A node start waiting for its token passes over the comments printed before that token.
+    #[test]
+    fn pending_start_passes_over_comments() {
+        for (output, line, column) in
+            [("x = /* c */ foo", 0, 12), ("x = // c\n\tfoo", 1, 1), ("x = /* a */ // b\nfoo", 1, 0)]
+        {
+            let mut builder = SourcemapBuilder::new(Path::new("x.js"), "x = foo;");
+            builder.add_pending_start(b"x = ", 4);
+            builder.flush_pending(output.as_bytes());
+            let token = builder.tokens.last().unwrap();
+            assert_eq!((token.get_dst_line(), token.get_dst_col()), (line, column), "{output:?}");
+            assert_eq!((token.get_src_line(), token.get_src_col()), (0, 4), "{output:?}");
         }
     }
 

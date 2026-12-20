@@ -188,3 +188,29 @@ fn host_type_parameters_are_declared_in_the_current_scope() {
         assert_eq!(scoping.get_resolved_reference_ids(symbol).len(), 1, "{name}");
     }
 }
+
+/// A second `<script>`, parsed apart from the program, whose node IDs repeat the program's.
+struct Statements<'a> {
+    body: &'a oxc_allocator::ArenaVec<'a, oxc_ast::ast::Statement<'a>>,
+}
+
+impl<'a> Host<'a> for Statements<'a> {
+    fn visit(&self, visitor: &mut HostVisitor<'_, 'a>) {
+        visitor.visit_statements(self.body);
+    }
+}
+
+#[test]
+fn a_hosts_nodes_do_not_take_the_programs_comments() {
+    use oxc_span::GetSpan;
+
+    let allocator = Allocator::default();
+    let module = program(&allocator, "const a = 1;\n// b\nconst b = 2;");
+    let instance = program(&allocator, "let x = 1; let y = 2; let z = 3;");
+    let host: &dyn Host = &Statements { body: &instance.body };
+    let semantic =
+        SemanticBuilder::new().with_build_nodes(true).build_with_host(module, host).semantic;
+
+    let owner = module.comments[0].node_id.get().unwrap();
+    assert_eq!(semantic.nodes().kind(owner).span(), module.body[1].span());
+}

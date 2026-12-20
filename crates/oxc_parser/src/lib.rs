@@ -1457,11 +1457,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         Ok(PartReturn {
             part,
             end,
-            irregular_whitespaces,
             comments,
             tokens,
             next_token,
             diagnostics,
+            irregular_whitespaces,
         })
     }
 
@@ -1613,6 +1613,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_stops_where_the_expression_ends() {
         let cases = [
             ("<p>{a + b}</p>", 4, SourceType::default(), (4, 9)),
@@ -1638,6 +1639,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn with_start_parses_a_program_in_place() {
         // `<script lang="ts">` ends at byte 26, `</script>` starts at byte 52.
         let source = "<p>x</p><script lang=\"ts\">let a: number = 1; // one\n</script>";
@@ -1654,6 +1656,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn with_start_reaches_parse_expression() {
         let allocator = Allocator::default();
         let expr = Parser::new(&allocator, "<p>{a + b", SourceType::default())
@@ -1664,6 +1667,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_returns_comments_up_to_the_next_token() {
         let source = "<p>{/* a */ x /* b */}</p><!-- c -->";
         let allocator = Allocator::default();
@@ -1675,6 +1679,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_returns_the_expression_tokens() {
         let source = "{a + b}";
         let allocator = Allocator::default();
@@ -1691,6 +1696,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_reserves_tokens_for_the_part_not_the_whole_text() {
         // A host parses each expression of a long document; reserving a token per byte of the
         // whole document for each of them grows the arena with the square of the document.
@@ -1705,6 +1711,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn a_part_returns_the_token_it_stopped_at_and_lexes_no_further() {
         let allocator = Allocator::default();
         // The statement ends before `}`, which the parser read to see that.
@@ -1735,6 +1742,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_statement_at_stops_where_the_statement_ends() {
         let cases = [
             ("{let a = 1, b = 2}", 1, SourceType::default(), "let a = 1, b = 2"),
@@ -1755,6 +1763,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_statement_at_reports_errors_in_the_statement() {
         let allocator = Allocator::default();
         let result =
@@ -1763,6 +1772,7 @@ mod test {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_returns_a_recoverable_error_with_the_expression() {
         let allocator = Allocator::default();
         let ret = Parser::new(&allocator, "{<string>() => a}", SourceType::ts())
@@ -1783,7 +1793,7 @@ mod test {
             ("class A { x? = 1 }", "TS(8009)"),
         ] {
             let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, SourceType::mjs()).parse();
+            let ret = Source::from_str(source, SourceType::mjs(), &allocator).parse();
             let codes = ret.diagnostics.iter().map(|d| d.code.to_string()).collect::<Vec<_>>();
             assert_eq!(codes.first().map(String::as_str), Some(code), "{source}");
         }
@@ -1792,7 +1802,7 @@ mod test {
     #[test]
     fn an_unassignable_target_of_a_parameter_default_is_reported_as_the_assignment() {
         let allocator = Allocator::default();
-        let ret = Parser::new(&allocator, "([(f())] = []) => 1", SourceType::mjs()).parse();
+        let ret = Source::from_str("([(f())] = []) => 1", SourceType::mjs(), &allocator).parse();
         let found = ret.diagnostics.iter().map(|d| (d.code.to_string(), d.labels[0].offset()));
         assert_eq!(
             found.collect::<Vec<_>>(),
@@ -1807,7 +1817,7 @@ mod test {
      {
         for source in ["([...a?]) => {}", "({...a?}) => {}"] {
             let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, SourceType::ts()).parse();
+            let ret = Source::from_str(source, SourceType::ts(), &allocator).parse();
             let found = ret.diagnostics.iter().map(|d| (d.code.to_string(), d.labels[0].offset()));
             assert_eq!(found.collect::<Vec<_>>(), [("TS(1109)".to_owned(), 7)], "{source}");
             assert!(!ret.fatal_error, "{source}");
@@ -1818,7 +1828,7 @@ mod test {
     fn errors_are_listed_in_the_order_the_source_is_read() {
         let allocator = Allocator::default();
         let source = "(f()) = 1; let 1a;";
-        let ret = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        let ret = Source::from_str(source, SourceType::mjs(), &allocator).parse();
         let at = ret.diagnostics.iter().map(|d| d.labels[0].offset()).collect::<Vec<_>>();
         assert_eq!(at, [0, 16], "{:?}", ret.diagnostics);
     }
@@ -1833,7 +1843,7 @@ mod test {
             "(() => 1 as T) = 1;",
         ] {
             let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, SourceType::ts()).parse();
+            let ret = Source::from_str(source, SourceType::ts(), &allocator).parse();
             assert!(!ret.fatal_error && !ret.diagnostics.is_empty(), "{source}");
             let tree = ret.program.to_pretty_estree_json(true, false);
             assert!(tree.contains("ArrowFunctionExpression"), "{source}");
@@ -1844,7 +1854,7 @@ mod test {
     fn a_strict_reserved_word_before_a_fatal_error_comes_first() {
         let first = |source: &str, source_type: SourceType| {
             let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, source_type).parse();
+            let ret = Source::from_str(source, source_type, &allocator).parse();
             ret.diagnostics.first().map(|d| (d.code.to_string(), ret.diagnostics.len()))
         };
         assert_eq!(first("public;\nfoo(;", SourceType::mjs()), Some(("TS(1212)".into(), 2)));
@@ -1864,19 +1874,21 @@ mod test {
         let module_ts = SourceType::ts().with_module(true);
         assert_eq!(first("let = ;", module_ts).map(|f| f.0), Some("TS(1212)".into()));
         let allocator = Allocator::default();
-        let errors =
-            Parser::new(&allocator, "public(", SourceType::mjs()).parse_expression().unwrap_err();
+        let errors = Source::from_str("public(", SourceType::mjs(), &allocator)
+            .parse_expression()
+            .unwrap_err();
         assert_eq!(errors.first().map(|d| d.code.to_string()), Some("TS(1212)".into()));
         let allocator = Allocator::default();
-        assert!(Parser::new(&allocator, "public", SourceType::mjs()).parse_expression().is_ok());
+        assert!(
+            Source::from_str("public", SourceType::mjs(), &allocator).parse_expression().is_ok()
+        );
     }
 
     #[test]
     fn a_fatal_error_keeps_the_tokens_read_before_it() {
         let allocator = Allocator::default();
-        let ret = Parser::new(&allocator, "let a = 1 let b = 2", SourceType::mjs())
-            .with_config(config::TokensParserConfig)
-            .parse();
+        let ret = Source::from_str("let a = 1 let b = 2", SourceType::mjs(), &allocator)
+            .parse_with_config(ParseOptions::default(), config::TokensParserConfig);
         assert!(ret.fatal_error);
         let starts = ret.tokens.iter().map(Token::start).collect::<Vec<_>>();
         assert_eq!(starts.first(), Some(&0));
@@ -1886,12 +1898,14 @@ mod test {
     #[test]
     fn a_part_reports_the_lexer_error_before_its_fatal_error() {
         let allocator = Allocator::default();
-        let errors =
-            Parser::new(&allocator, "1>x</div>", SourceType::mjs()).parse_expression().unwrap_err();
+        let errors = Source::from_str("1>x</div>", SourceType::mjs(), &allocator)
+            .parse_expression()
+            .unwrap_err();
         assert_eq!(errors.first().map(|d| d.code.to_string()), Some("TS(1161)".into()));
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_statement_at_returns_a_recoverable_error_with_the_statement() {
         let allocator = Allocator::default();
         let ret = Parser::new(&allocator, "{let x!: number = 1}", SourceType::ts())
@@ -1905,11 +1919,12 @@ mod test {
     fn parse_expression_keeps_rejecting_a_recoverable_error() {
         let allocator = Allocator::default();
         let result =
-            Parser::new(&allocator, "<string>() => a", SourceType::ts()).parse_expression();
+            Source::from_str("<string>() => a", SourceType::ts(), &allocator).parse_expression();
         assert!(result.is_err());
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_reports_errors_in_the_expression() {
         let allocator = Allocator::default();
         let result = Parser::new(&allocator, "{a +}", SourceType::default()).parse_expression_at(1);
@@ -1918,6 +1933,7 @@ mod test {
 
     #[test]
     #[should_panic(expected = "not a character boundary")]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_rejects_an_offset_inside_a_character() {
         let allocator = Allocator::default();
         let _ = Parser::new(&allocator, "{ü}", SourceType::default()).parse_expression_at(2);
@@ -1950,7 +1966,7 @@ mod test {
         for (source, at) in
             [("let a\\u0020 = 1;", 5), ("let \\u0020a = 1;", 4), ("let a\\u{20} = 1;", 5)]
         {
-            let ret = Parser::new(&allocator, source, source_type).parse();
+            let ret = Source::from_str(source, source_type, &allocator).parse();
             let error = &ret.diagnostics[0];
             assert_eq!(error.code.number.as_deref(), Some("1127"), "{source}");
             let label = &error.labels[0];
@@ -1967,7 +1983,7 @@ mod test {
             "let v = (accessor satisfies string);",
             "let v = (readonly satisfies string);",
         ] {
-            let ret = Parser::new(&allocator, source, source_type).parse();
+            let ret = Source::from_str(source, source_type, &allocator).parse();
             assert!(ret.diagnostics.is_empty(), "{source}: {:?}", ret.diagnostics);
         }
     }
@@ -1981,7 +1997,7 @@ mod test {
             ("let v = <a><b></b>1;", "17008", 9),
             ("let v = <>1;", "17014", 8),
         ] {
-            let ret = Parser::new(&allocator, source, source_type).parse();
+            let ret = Source::from_str(source, source_type, &allocator).parse();
             let error = ret.diagnostics.first().unwrap();
             assert_eq!(error.code.number.as_deref(), Some(code), "{source}");
             let label = error.labels.first().unwrap();
@@ -2009,7 +2025,7 @@ mod test {
             ("(a?.b as any) = 1", "2779", 0),
             ("f() = 1", "2364", 0),
         ] {
-            let ret = Parser::new(&allocator, source, SourceType::ts()).parse();
+            let ret = Source::from_str(source, SourceType::ts(), &allocator).parse();
             let error = ret.diagnostics.first().unwrap();
             assert_eq!(error.code.number.as_deref(), Some(code), "{source}");
             let label = error.labels.first().unwrap();
@@ -3069,7 +3085,7 @@ mod test {
     fn a_return_outside_a_function_is_reported_before_an_error_in_its_argument() {
         for source in ["return 1 2", "return )", "if (a) return 1 2", "{ return 1 2 }"] {
             let allocator = Allocator::default();
-            let ret = Parser::new(&allocator, source, SourceType::mjs()).parse();
+            let ret = Source::from_str(source, SourceType::mjs(), &allocator).parse();
             let first = ret.diagnostics.first().expect("an error");
             assert_eq!(first.code.number.as_deref(), Some("1108"), "{source}");
         }

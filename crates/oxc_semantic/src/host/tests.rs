@@ -5,7 +5,7 @@ use oxc_ast::ast::{
     BindingIdentifier, BindingPattern, Expression, FormalParameters, IdentifierReference, Program,
 };
 use oxc_ast::builder::AstBuilder;
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::SourceType;
 use oxc_syntax::{
     scope::{ScopeFlags, ScopeId},
@@ -34,11 +34,11 @@ impl<'a> Host<'a> for Each<'a> {
 }
 
 fn program<'a>(allocator: &'a Allocator, source_text: &'a str) -> &'a Program<'a> {
-    allocator.alloc(Parser::new(allocator, source_text, SourceType::mjs()).parse().program)
+    allocator.alloc(Source::from_str(source_text, SourceType::mjs(), allocator).parse().program)
 }
 
 fn expression<'a>(allocator: &'a Allocator, source_text: &'a str) -> Expression<'a> {
-    Parser::new(allocator, source_text, SourceType::mjs()).parse_expression().unwrap()
+    Source::from_str(source_text, SourceType::mjs(), allocator).parse_expression().unwrap()
 }
 
 fn parameters<'a>(allocator: &'a Allocator, source_text: &'a str) -> FormalParameters<'a> {
@@ -161,12 +161,12 @@ fn host_type_parameters_are_declared_in_the_current_scope() {
     let allocator = Allocator::default();
     let ts = SourceType::ts();
     let program = allocator.alloc(
-        Parser::new(&allocator, "import type { Item, Default } from 'x'; let a: T;", ts)
+        Source::from_str("import type { Item, Default } from 'x'; let a: T;", ts, &allocator)
             .parse()
             .program,
     );
     let Expression::ArrowFunctionExpression(arrow) =
-        Parser::new(&allocator, "<T extends Item = Default>() => 0", ts)
+        Source::from_str("<T extends Item = Default>() => 0", ts, &allocator)
             .parse_expression()
             .unwrap()
     else {

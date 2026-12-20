@@ -213,7 +213,7 @@ mod test {
     use oxc_allocator::Allocator;
     use oxc_span::SourceType;
 
-    use crate::{ParseOptions, Parser};
+    use crate::{ParseOptions, Source};
 
     #[test]
     fn suggestions_compare_case_as_javascript_does() {
@@ -234,7 +234,7 @@ mod test {
         for (name, suggestion) in cases {
             let allocator = Allocator::default();
             let source = format!("{name} x;");
-            let ret = Parser::new(&allocator, &source, SourceType::ts()).parse();
+            let ret = Source::from_str(&source, SourceType::ts(), &allocator).parse();
             let message = ret.diagnostics.first().map(|error| error.message.to_string());
             let expected = suggestion.map_or_else(
                 || "Unexpected keyword or identifier.".to_string(),
@@ -251,7 +251,7 @@ mod test {
             let allocator = Allocator::default();
             let options = ParseOptions { preserve_parens: false, ..ParseOptions::default() };
             let ret =
-                Parser::new(&allocator, source, SourceType::ts()).with_options(options).parse();
+                Source::from_str(source, SourceType::ts(), &allocator).parse_with_options(options);
             let error = ret.diagnostics.first().expect("an error");
             let label = error.labels.as_ref().first().expect("a label");
             assert_eq!(label.offset() as usize, source.rfind('1').unwrap(), "{source}");

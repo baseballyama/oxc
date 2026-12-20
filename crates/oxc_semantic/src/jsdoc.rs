@@ -918,7 +918,8 @@ c7 */",
     fn a_builder_without_jsdoc_builds_none() {
         let allocator = Allocator::default();
         let source_text = "/** doc */\nfunction f() {}";
-        let program = Parser::new(&allocator, source_text, SourceType::default()).parse().program;
+        let program =
+            Source::from_str(source_text, SourceType::default(), &allocator).parse().program;
         let program = allocator.alloc(program);
         let semantic = SemanticBuilder::new().with_build_jsdoc(false).build(program).semantic;
         assert_eq!(semantic.jsdoc().iter_all().count(), 0);

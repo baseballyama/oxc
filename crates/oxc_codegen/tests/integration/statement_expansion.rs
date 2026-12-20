@@ -1,14 +1,14 @@
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Expression, Statement};
 use oxc_codegen::{Codegen, Expansion};
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::SourceType;
 
 /// Prints `source` with each statement `"m";` replaced by the statements of `prelude`, which are
 /// parsed once into an arena that is never freed, as a constant tree is.
 fn expanded(source: &str, prelude: &'static str) -> String {
     let prelude_allocator: &'static Allocator = Box::leak(Box::default());
-    let parsed = Parser::new(prelude_allocator, prelude, SourceType::mjs()).parse();
+    let parsed = Source::from_str(prelude, SourceType::mjs(), prelude_allocator).parse();
     let body: &'static [Statement<'static>] = prelude_allocator.alloc(parsed.program.body);
     with_expansion(source, Expansion::Statements(body))
 }
@@ -28,14 +28,14 @@ fn with_expansion(source: &str, expansion: Expansion<'static>) -> String {
             _ => None,
         };
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     assert!(parsed.diagnostics.is_empty());
     Codegen::new().with_statement_expansion(expand).build(&parsed.program).code
 }
 
 fn printed(source: &str) -> String {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     Codegen::new().build(&parsed.program).code
 }
 
@@ -63,7 +63,7 @@ fn without_an_expansion_a_statement_prints_as_itself() {
     let source = "f();\n'm';";
     assert_eq!(expanded(source, "g();"), printed("f();\ng();"));
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     assert_eq!(Codegen::new().build(&parsed.program).code, "f();\n(\"m\");\n");
 }
 

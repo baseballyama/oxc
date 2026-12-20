@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Program, Statement};
 use oxc_codegen::{Codegen, CodegenOptions, CommentHook, CommentOptions, CommentWriter};
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::{SPAN, SourceType, Span};
 
 /// Records what the printer reports, and writes `/*@N*/` before the node that starts at `N` for
@@ -67,7 +67,7 @@ fn print(program: &Program<'_>, mark: &[u32]) -> (String, Vec<String>) {
 
 fn hooked(source: &str, mark: &[u32]) -> (String, Vec<String>) {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     assert!(parsed.diagnostics.is_empty());
     print(&parsed.program, mark)
 }
@@ -112,7 +112,7 @@ fn a_node_before_the_next_comment_is_not_reported() {
     }
     let seen = Rc::new(RefCell::new(Vec::new()));
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, "f(a, b);", SourceType::mjs()).parse();
+    let parsed = Source::from_str("f(a, b);", SourceType::mjs(), &allocator).parse();
     let _ =
         Codegen::new().with_comment_hook(Box::new(Late(Rc::clone(&seen)))).build(&parsed.program);
     // `b` and its wrappers; nothing before the comment.
@@ -153,9 +153,9 @@ fn a_line_comment_ends_its_line() {
         }
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, "f(a, b);", SourceType::mjs()).parse();
+    let parsed = Source::from_str("f(a, b);", SourceType::mjs(), &allocator).parse();
     let code = Codegen::new().with_comment_hook(Box::new(Line)).build(&parsed.program).code;
-    let reparsed = Parser::new(&allocator, &code, SourceType::mjs()).parse();
+    let reparsed = Source::from_str(&code, SourceType::mjs(), &allocator).parse();
     assert!(reparsed.diagnostics.is_empty(), "{code}");
     assert!(code.contains("// c\n"), "{code}");
     assert!(code.contains('b'), "{code}");
@@ -164,7 +164,7 @@ fn a_line_comment_ends_its_line() {
 #[test]
 fn a_node_without_a_span_has_no_position() {
     let allocator = Allocator::default();
-    let mut parsed = Parser::new(&allocator, "\na;\nb;\n", SourceType::mjs()).parse();
+    let mut parsed = Source::from_str("\na;\nb;\n", SourceType::mjs(), &allocator).parse();
     if let Statement::ExpressionStatement(s) = &mut parsed.program.body[1] {
         s.span = SPAN;
     }
@@ -193,7 +193,7 @@ fn a_space_at_the_start_of_a_line_is_the_indent() {
         }
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, "function f() { a; b; }", SourceType::mjs()).parse();
+    let parsed = Source::from_str("function f() { a; b; }", SourceType::mjs(), &allocator).parse();
     let code = Codegen::new().with_comment_hook(Box::new(Trailing)).build(&parsed.program).code;
     assert_eq!(code, "function f() {\n\ta;\n\t// c\n\tb;\n}\n");
 }
@@ -217,7 +217,7 @@ fn a_held_line_takes_a_trailing_comment() {
         }
     }
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, "function f() { a; b; }", SourceType::mjs()).parse();
+    let parsed = Source::from_str("function f() { a; b; }", SourceType::mjs(), &allocator).parse();
     let code = Codegen::new().with_comment_hook(Box::new(Trailing)).build(&parsed.program).code;
     assert_eq!(code, "function f() {\n\ta; // c\n\tb;\n}\n");
     let options =
@@ -262,7 +262,7 @@ impl CommentHook for Before {
 
 fn before(source: &str, at: u32, text: &'static str) -> String {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     let hook = Before { at, text, done: false };
     Codegen::new().with_comment_hook(Box::new(hook)).build(&parsed.program).code
 }
@@ -284,7 +284,7 @@ fn a_comment_before_a_statement_keeps_its_parentheses() {
 fn a_returned_value_after_a_comment_is_parenthesized() {
     let code = before("function f() { return a; }", 22, "// c");
     let allocator = Allocator::default();
-    let reparsed = Parser::new(&allocator, &code, SourceType::mjs()).parse();
+    let reparsed = Source::from_str(&code, SourceType::mjs(), &allocator).parse();
     assert!(reparsed.diagnostics.is_empty(), "{code}");
     assert!(code.contains("return (// c\n"), "{code}");
     let code = before("function f() { throw a; }", 21, "// c");
@@ -297,7 +297,7 @@ fn a_node_s_own_parentheses_go_before_its_comment() {
     assert!(code.contains("return (// c\n"), "{code}");
     assert!(code.contains("await x)()"), "{code}");
     let allocator = Allocator::default();
-    let reparsed = Parser::new(&allocator, &code, SourceType::mjs()).parse();
+    let reparsed = Source::from_str(&code, SourceType::mjs(), &allocator).parse();
     assert!(reparsed.diagnostics.is_empty(), "{code}");
 }
 
@@ -344,7 +344,8 @@ impl CommentHook for Breaking {
 #[test]
 fn a_list_a_comment_breaks_puts_each_item_on_its_own_line() {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, "function f() { g(a, b); }", SourceType::mjs()).parse();
+    let parsed =
+        Source::from_str("function f() { g(a, b); }", SourceType::mjs(), &allocator).parse();
     let hook = Breaking { from: 19, done: false };
     let code = Codegen::new().with_comment_hook(Box::new(hook)).build(&parsed.program).code;
     assert_eq!(code, "function f() {\n\tg(\n\t\ta,\n\t\t// c\n\t\tb\n\t);\n}\n");
@@ -359,7 +360,7 @@ fn parameters_and_an_object_pattern_a_comment_breaks_put_each_item_on_its_own_li
         ("(<T,>(a, b) => a);", 2, "(<T,>(\n\t// c\n\ta,\n\tb\n) => a);\n"),
         ("let { a, ...b } = c;", 8, "let {\n\ta,\n\t// c\n\t...b\n} = c;\n"),
     ] {
-        let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+        let parsed = Source::from_str(source, SourceType::tsx(), &allocator).parse();
         let hook = Breaking { from, done: false };
         let code = Codegen::new().with_comment_hook(Box::new(hook)).build(&parsed.program).code;
         assert_eq!(code, expected, "{source}");
@@ -398,7 +399,7 @@ fn an_empty_body_that_holds_a_comment_opens_a_line_for_it() {
         ("if (a) f();  { }", "// c", "if (a) f();\n{\n\t// c\n}\n"),
         ("class A      { }", "/* c */", "class A {\n\t/* c */\n}\n"),
     ] {
-        let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
         let hook = Box::new(Inside(true, comment));
         let code = Codegen::new().with_comment_hook(hook).build(&parsed.program).code;
         assert_eq!(code, expected, "{source}");
@@ -423,7 +424,7 @@ fn a_list_asks_whether_it_breaks_from_its_first_item_with_a_position() {
         }
     }
     let allocator = Allocator::default();
-    let mut parsed = Parser::new(&allocator, "g(a, b, c);", SourceType::mjs()).parse();
+    let mut parsed = Source::from_str("g(a, b, c);", SourceType::mjs(), &allocator).parse();
     let Statement::ExpressionStatement(statement) = &mut parsed.program.body[0] else {
         unreachable!()
     };

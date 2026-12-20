@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ unicorn(prefer-spread): Prefer the spread operator (`...`) over Array.from()

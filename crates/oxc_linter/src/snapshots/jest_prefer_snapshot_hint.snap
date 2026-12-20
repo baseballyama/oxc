@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ jest(prefer-snapshot-hint): Snapshot is missing a hint.

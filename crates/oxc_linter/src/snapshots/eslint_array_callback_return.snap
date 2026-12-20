@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ eslint(array-callback-return): Callback for array method "Array.from" does not return on all code paths

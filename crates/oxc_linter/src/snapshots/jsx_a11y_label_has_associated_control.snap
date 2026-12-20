@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ jsx-a11y(label-has-associated-control): A form label must have accessible text.

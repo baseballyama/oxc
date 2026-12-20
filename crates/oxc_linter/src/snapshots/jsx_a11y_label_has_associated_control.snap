@@ -1,5 +1,6 @@
 ---
 source: crates/oxc_linter/src/tester.rs
+assertion_line: 527
 ---
 
   ⚠ jsx-a11y(label-has-associated-control): A form label must have accessible text.
@@ -107,16 +108,16 @@ source: crates/oxc_linter/src/tester.rs
    ╰────
   help: Either give the label a `htmlFor` attribute with the id of the associated control, or wrap the label around the control.
 
-  × Unterminated string
+  × TS(1002): Unterminated string
    ╭─[label_has_associated_control.tsx:1:71]
  1 │ <label><span><span><span>A label<input /></span></span></span></label>'
    ·                                                                       ─
    ╰────
 
-  × Expected a semicolon or an implicit semicolon after a statement, but found none
+  × TS(1005): Expected a semicolon or an implicit semicolon after a statement, but found none
    ╭─[label_has_associated_control.tsx:1:71]
  1 │ <label><span><span><span>A label<input /></span></span></span></label>'
-   ·                                                                       ▲
+   ·                                                                       ─
    ╰────
   help: Try inserting a semicolon here
 

@@ -402,6 +402,10 @@ impl<'a> Codegen<'a> {
             self.end_line();
         }
         let legal_comments = self.handle_eof_linked_or_external_comments(program);
+        #[cfg(feature = "sourcemap")]
+        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut() {
+            sourcemap_builder.flush_pending(self.code.as_bytes());
+        }
         let code = self.code.into_string();
         #[cfg(feature = "sourcemap")]
         let map = self.sourcemap_builder.map(|mut builder| {
@@ -896,12 +900,21 @@ impl<'a> Codegen<'a> {
     #[inline]
     fn wrap<F: FnOnce(&mut Self)>(&mut self, wrap: bool, f: F) {
         if wrap {
-            self.print_ascii_byte(b'(');
+            self.print_wrapping_parenthesis();
         }
         self.hook_open();
         f(self);
         if wrap {
             self.print_ascii_byte(b')');
+        }
+    }
+
+    /// The `(` that wraps an expression, which the starts of the nodes it wraps map past.
+    fn print_wrapping_parenthesis(&mut self) {
+        self.print_ascii_byte(b'(');
+        #[cfg(feature = "sourcemap")]
+        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut() {
+            sourcemap_builder.skip_pending(self.code.as_bytes());
         }
     }
 
@@ -1473,6 +1486,21 @@ impl<'a> Codegen<'a> {
             self.add_source_mapping_end(span);
         }
     }
+
+    /// Map the start of a node that begins printing now to the first byte it prints.
+    #[cfg(feature = "sourcemap")]
+    fn add_pending_start(&mut self, span: Span) {
+        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut()
+            && !span.is_empty()
+        {
+            sourcemap_builder.add_pending_start(self.code.as_bytes(), span.start);
+        }
+    }
+
+    #[cfg(not(feature = "sourcemap"))]
+    #[inline]
+    #[expect(clippy::needless_pass_by_ref_mut, clippy::unused_self)]
+    fn add_pending_start(&mut self, _span: Span) {}
 
     #[cfg(feature = "sourcemap")]
     fn add_source_mapping_end(&mut self, span: Span) {

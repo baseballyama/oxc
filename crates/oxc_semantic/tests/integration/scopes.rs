@@ -277,13 +277,13 @@ fn test_eval() {
 #[test]
 fn scoping_is_built_in_the_allocator_given() {
     use oxc_allocator::Allocator;
-    use oxc_parser::Parser;
+    use oxc_parser::Source;
     use oxc_semantic::SemanticBuilder;
     use oxc_span::SourceType;
 
     let source = "let a = 1; function f(b) { return a + b; }";
     let ast_allocator = Allocator::default();
-    let program = Parser::new(&ast_allocator, source, SourceType::mjs()).parse().program;
+    let program = Source::from_str(source, SourceType::mjs(), &ast_allocator).parse().program;
 
     let given = Allocator::with_capacity(1 << 20);
     let scoping = SemanticBuilder::new()

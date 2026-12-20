@@ -369,7 +369,7 @@ mod tests {
             ("function* f(a = yield) {}", "TS(2523)"),
         ] {
             let allocator = Allocator::default();
-            let parse = oxc_parser::Parser::new(&allocator, source, SourceType::mjs()).parse();
+            let parse = oxc_parser::Source::from_str(source, SourceType::mjs(), &allocator).parse();
             let program = allocator.alloc(parse.program);
             let ret = SemanticBuilder::new().with_check_syntax_error(true).build(program);
             let codes = (parse.diagnostics.iter().chain(&ret.diagnostics))

@@ -1,12 +1,12 @@
 use oxc_allocator::Allocator;
 use oxc_codegen::{Codegen, CodegenOptions};
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::SourceType;
 
 #[test]
 fn with_buffer_prints_into_the_given_memory() {
     let allocator = Allocator::default();
-    let program = Parser::new(&allocator, "let a = 1;", SourceType::mjs()).parse().program;
+    let program = Source::from_str("let a = 1;", SourceType::mjs(), &allocator).parse().program;
 
     let mut buffer = String::with_capacity(1 << 20);
     buffer.push_str("left over");

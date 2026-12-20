@@ -1,5 +1,6 @@
 ---
 source: crates/oxc_linter/src/tester.rs
+assertion_line: 527
 ---
 
   ⚠ import(no-duplicates): Module './foo' is imported more than once in this file
@@ -93,7 +94,7 @@ source: crates/oxc_linter/src/tester.rs
    ╰────
   help: Merge these imports into a single import statement
 
-  × Identifier `a` has already been declared
+  × TS(2300): Identifier `a` has already been declared
    ╭─[index.ts:1:9]
  1 │ import {a} from './foo'; import { a } from './foo'
    ·         ┬                         ┬
@@ -101,7 +102,7 @@ source: crates/oxc_linter/src/tester.rs
    ·         ╰── `a` has already been declared here
    ╰────
 
-  × Identifier `b` has already been declared
+  × TS(2300): Identifier `b` has already been declared
    ╭─[index.ts:1:11]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·           ┬                         ┬
@@ -109,7 +110,7 @@ source: crates/oxc_linter/src/tester.rs
    ·           ╰── `b` has already been declared here
    ╰────
 
-  × Identifier `b` has already been declared
+  × TS(2300): Identifier `b` has already been declared
    ╭─[index.ts:1:11]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·           ┬                                                      ┬
@@ -117,7 +118,7 @@ source: crates/oxc_linter/src/tester.rs
    ·           ╰── `b` has already been declared here
    ╰────
 
-  × Identifier `c` has already been declared
+  × TS(2300): Identifier `c` has already been declared
    ╭─[index.ts:1:40]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·                                        ┬                           ┬
@@ -125,7 +126,7 @@ source: crates/oxc_linter/src/tester.rs
    ·                                        ╰── `c` has already been declared here
    ╰────
 
-  × Identifier `a` has already been declared
+  × TS(2300): Identifier `a` has already been declared
    ╭─[index.ts:1:9]
  1 │ import {a} from './foo'; import { a/*,b*/ } from './foo'
    ·         ┬                         ┬
@@ -133,7 +134,7 @@ source: crates/oxc_linter/src/tester.rs
    ·         ╰── `a` has already been declared here
    ╰────
 
-  × Identifier `a` has already been declared
+  × TS(2300): Identifier `a` has already been declared
    ╭─[index.ts:1:9]
  1 │ import {a} from './foo'; import { a } from './foo'
    ·         ┬                         ┬
@@ -141,7 +142,7 @@ source: crates/oxc_linter/src/tester.rs
    ·         ╰── `a` has already been declared here
    ╰────
 
-  × Identifier `b` has already been declared
+  × TS(2300): Identifier `b` has already been declared
    ╭─[index.ts:1:11]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·           ┬                         ┬
@@ -149,7 +150,7 @@ source: crates/oxc_linter/src/tester.rs
    ·           ╰── `b` has already been declared here
    ╰────
 
-  × Identifier `b` has already been declared
+  × TS(2300): Identifier `b` has already been declared
    ╭─[index.ts:1:11]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·           ┬                                                      ┬
@@ -157,7 +158,7 @@ source: crates/oxc_linter/src/tester.rs
    ·           ╰── `b` has already been declared here
    ╰────
 
-  × Identifier `c` has already been declared
+  × TS(2300): Identifier `c` has already been declared
    ╭─[index.ts:1:40]
  1 │ import {a,b} from './foo'; import { b, c } from './foo'; import {b,c,d} from './foo'
    ·                                        ┬                           ┬
@@ -165,7 +166,7 @@ source: crates/oxc_linter/src/tester.rs
    ·                                        ╰── `c` has already been declared here
    ╰────
 
-  × Identifier `a` has already been declared
+  × TS(2300): Identifier `a` has already been declared
    ╭─[index.ts:1:9]
  1 │ import {a} from './foo'; import { a/*,b*/ } from './foo'
    ·         ┬                         ┬
@@ -447,7 +448,7 @@ source: crates/oxc_linter/src/tester.rs
    ╰────
   help: Merge these imports into a single import statement
 
-  × Unexpected token
+  × TS(1110): Unexpected token
     ╭─[index.ts:12:16]
  11 │               return <div>
  12 │               </div>;
@@ -493,7 +494,7 @@ source: crates/oxc_linter/src/tester.rs
    ╰────
   help: Merge these imports into a single import statement
 
-  × Identifier `x` has already been declared
+  × TS(2300): Identifier `x` has already been declared
    ╭─[index.ts:1:13]
  1 │ import type x from './foo'; import type x from './foo'
    ·             ┬                           ┬

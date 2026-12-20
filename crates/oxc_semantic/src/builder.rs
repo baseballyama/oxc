@@ -1091,7 +1091,9 @@ impl<'a> SemanticBuilder<'a> {
         self.visit_statements(&program.body);
 
         if let Some(host) = host {
+            self.node_store.set_hosting(true);
             host.visit(&mut HostVisitor::builder(self));
+            self.node_store.set_hosting(false);
         }
 
         /* cfg */

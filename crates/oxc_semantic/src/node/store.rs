@@ -145,6 +145,8 @@ struct FullStore<'a> {
     nodes: AstNodes<'a>,
     comment_remap: CommentNodeIdRemap,
     current_node_id: NodeId,
+    /// A host's nodes come from other parses, so their old IDs say nothing of the program's comments.
+    hosting: bool,
 }
 
 impl<'a> FullStore<'a> {
@@ -158,7 +160,9 @@ impl<'a> FullStore<'a> {
     ) {
         let parent_node_id = self.current_node_id;
         let node_id = NodeId::new(self.nodes.len());
-        self.comment_remap.record(kind.node_id(), node_id);
+        if !self.hosting {
+            self.comment_remap.record(kind.node_id(), node_id);
+        }
         kind.set_node_id(node_id);
         self.current_node_id = node_id;
         self.nodes.add_node(
@@ -192,6 +196,15 @@ impl<'a> AstNodeStore<'a> {
     pub fn set_build_nodes(&mut self, yes: bool) {
         self.kind =
             if yes { AstNodeStoreKind::Full(FullStore::default()) } else { Self::default().kind };
+    }
+
+    /// Mark the nodes entered from now on as a [`Host`](crate::Host)'s, which do not own
+    /// the program's comments.
+    #[inline]
+    pub fn set_hosting(&mut self, yes: bool) {
+        if let AstNodeStoreKind::Full(store) = &mut self.kind {
+            store.hosting = yes;
+        }
     }
 
     /// Record entering the root `Program` node.

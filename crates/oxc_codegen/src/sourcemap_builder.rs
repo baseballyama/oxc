@@ -157,7 +157,14 @@ impl<'a> SourcemapBuilder<'a> {
     }
 
     pub fn add_source_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
-        if self.last_position == Some(position) {
+        self.update_generated_line_and_column(output);
+        // A position mapped again where something was printed since is another token, such as
+        // the argument of a call that starts at that argument, so it keeps its own mapping.
+        let printed_since = self.tokens.last().is_none_or(|last| {
+            last.get_dst_line() != self.generated_line
+                || last.get_dst_col() != self.generated_column
+        });
+        if self.last_position == Some(position) && !printed_since {
             if let Some(name) = name
                 && !self.last_token_has_name
             {
@@ -176,7 +183,6 @@ impl<'a> SourcemapBuilder<'a> {
             return;
         }
         let (original_line, original_column) = self.search_original_line_and_column(position);
-        self.update_generated_line_and_column(output);
         let name_id = name.map(|s| self.add_name(s));
         let token = oxc_sourcemap::Token::new(
             self.generated_line,
@@ -898,12 +904,12 @@ mod test {
     fn duplicate_source_mappings_preserve_names_and_coordinates() {
         let mut builder = SourcemapBuilder::new(Path::new("x.js"), "first second");
         builder.add_source_mapping(b"", 0, None);
-        builder.add_source_mapping(b"(a", 0, Some("first"));
-        builder.add_source_mapping(b"(a", 0, Some("ignored"));
+        builder.add_source_mapping(b"", 0, Some("first"));
+        builder.add_source_mapping(b"", 0, Some("ignored"));
         builder.add_source_mapping(b"(a\n", 6, None);
-        builder.add_source_mapping(b"(a\nb", 6, Some("second"));
-        builder.add_source_mapping(b"(a\nb", 6, None);
-        builder.add_source_mapping(b"(a\nb", 6, Some("ignored"));
+        builder.add_source_mapping(b"(a\n", 6, Some("second"));
+        builder.add_source_mapping(b"(a\n", 6, None);
+        builder.add_source_mapping(b"(a\n", 6, Some("ignored"));
 
         let sm = builder.into_sourcemap();
         let tokens = sm
@@ -920,6 +926,21 @@ mod test {
             .collect::<Vec<_>>();
         assert_eq!(tokens, [(0, 0, 0, 0, Some("first")), (1, 0, 0, 6, Some("second"))]);
         assert_eq!(sm.get_names().collect::<Vec<_>>(), ["first", "second"]);
+    }
+
+    #[test]
+    fn repeated_source_position_keeps_each_printed_token() {
+        // `$.get(el)` printed for `el`: the call and its argument both start at `el`.
+        let mut builder = SourcemapBuilder::new(Path::new("x.js"), "el");
+        builder.add_source_mapping(b"", 0, None);
+        builder.add_source_mapping(b"$.get(", 0, None);
+
+        let sm = builder.into_sourcemap();
+        let tokens = sm
+            .get_source_view_tokens()
+            .map(|token| (token.get_dst_col(), token.get_src_col()))
+            .collect::<Vec<_>>();
+        assert_eq!(tokens, [(0, 0), (6, 0)]);
     }
 
     #[test]

@@ -515,7 +515,7 @@ pub(super) fn write_declaration_until<'a>(
             // A Scss nesting block is typed: the value writer prints its statements.
             && !matches!(decl.value, [ComponentValue::SassNestingDeclaration(..)])
         {
-            if let Some(tokens) = custom_property_block(&decl.value) {
+            if let Some(tokens) = custom_property_block(decl.value) {
                 value::flush_value_comments(value_start, f);
                 write_custom_property_block(&tokens, f);
             } else {

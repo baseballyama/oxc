@@ -152,6 +152,9 @@ impl Language {
     }
 
     /// Which formatter serves this language.
+    ///
+    /// # Panics
+    /// Never: `js` is an extension [`SourceType::from_extension`] knows.
     pub fn route(self) -> Route {
         match self {
             Self::Javascript => {

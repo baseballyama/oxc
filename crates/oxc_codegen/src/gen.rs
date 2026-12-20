@@ -874,7 +874,8 @@ impl Gen for Function<'_> {
     fn r#gen(&self, p: &mut Codegen, ctx: Context) {
         let n = p.code_len();
         let wrap = self.is_expression()
-            && ((p.start_of_stmt == n || p.start_of_default_export == n) || p.wraps_pife(self.pife));
+            && ((p.start_of_stmt == n || p.start_of_default_export == n)
+                || p.wraps_pife(self.pife));
         let ctx = ctx.and_forbid_call(false);
         p.wrap(wrap, |p| {
             // `pife` wrap: emit leading comments inside the `(`, so the

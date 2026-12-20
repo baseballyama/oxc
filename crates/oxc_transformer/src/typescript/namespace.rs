@@ -213,11 +213,15 @@ impl<'a> TypeScriptNamespace<'a> {
                 Statement::TSNamespaceDeclaration(decl) => {
                     self.handle_nested(decl, /* is_export */ false, &mut new_stmts, None, ctx);
                 }
-                Statement::TSGlobalDeclaration(_) => {
-                    // Remove it.
-                    // Note: It is legal to have a `TSGlobalDeclaration` nested within an external
-                    // module: `declare module 'foo' { global {} }`.
-                }
+                // Remove a global declaration.
+                // Note: It is legal to have a `TSGlobalDeclaration` nested within an external
+                // module: `declare module 'foo' { global {} }`.
+                // TypeScript's emit also drops a re-export in a namespace (an error, TS1194, that
+                // only its checker reports).
+                Statement::TSGlobalDeclaration(_)
+                | Statement::ExportNamedDeclaration(_)
+                | Statement::ExportFromDeclaration(_)
+                | Statement::ExportAllDeclaration(_) => {}
                 Statement::ExportDeclaration(export_decl) => {
                     let decl = export_decl.unbox().declaration;
                     if decl.declare() {
@@ -282,11 +286,6 @@ impl<'a> TypeScriptNamespace<'a> {
                         | Declaration::TSGlobalDeclaration(_) => {}
                     }
                 }
-                // TypeScript's emit drops a re-export in a namespace (an error, TS1194, that
-                // only its checker reports).
-                Statement::ExportNamedDeclaration(_)
-                | Statement::ExportFromDeclaration(_)
-                | Statement::ExportAllDeclaration(_) => {}
                 _ => new_stmts.push(stmt),
             }
         }

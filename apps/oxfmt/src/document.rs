@@ -5,7 +5,9 @@ use std::path::Path;
 
 use ignore::gitignore::Gitignore;
 
+use oxc_allocator::{Allocator, AllocatorPool};
 use oxc_diagnostics::OxcDiagnostic;
+use oxc_formatter::{Source, SourceType};
 use serde_json::Value;
 
 use crate::core::{
@@ -19,6 +21,7 @@ pub struct DocumentFormatter {
     /// `.prettierignore` below the directory.
     ignore: Vec<Gitignore>,
     formatter: SourceFormatter,
+    allocator_pool: AllocatorPool,
 }
 
 impl DocumentFormatter {
@@ -38,7 +41,8 @@ impl DocumentFormatter {
         let ignore = resolve_ignore_paths(cwd, &[])
             .and_then(|paths| build_global_ignore_matchers(cwd, &[], &paths))?;
         // One allocator: a host formats on its own threads, and the pool makes more when they share it.
-        Ok(Self { scopes, ignore, formatter: SourceFormatter::new(1) })
+        let allocator_pool = AllocatorPool::new(1);
+        Ok(Self { scopes, ignore, formatter: SourceFormatter::new(), allocator_pool })
     }
 
     /// The text of the document at `path` formatted, or `None` when oxfmt would leave it as it is:
@@ -62,10 +66,12 @@ impl DocumentFormatter {
             ResolveOutcome::Format(plan) => plan,
             ResolveOutcome::MissingPlugin(_) => return Ok(None),
         };
-        match self.formatter.format(text, plan) {
+        let allocator = self.allocator_pool.get();
+        let source = Source::from_str(text, SourceType::default(), &allocator);
+        match self.formatter.format(source, plan) {
             FormatResult::Success { code, .. } => Ok(Some(code)),
-            FormatResult::Error(errors) => {
-                Err(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+            FormatResult::Error { diagnostics, .. } => {
+                Err(diagnostics.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
             }
         }
     }
@@ -110,8 +116,10 @@ pub fn format_with_options(
             )));
         }
     };
-    match SourceFormatter::new(1).format(text, plan) {
+    let allocator = Allocator::default();
+    let source = Source::from_str(text, SourceType::default(), &allocator);
+    match SourceFormatter::new().format(source, plan) {
         FormatResult::Success { code, .. } => Ok(code),
-        FormatResult::Error(errors) => Err(errors),
+        FormatResult::Error { diagnostics, .. } => Err(diagnostics),
     }
 }

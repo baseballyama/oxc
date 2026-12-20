@@ -193,14 +193,7 @@ impl<'a> SourcemapBuilder<'a> {
     }
 
     pub fn add_source_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
-        self.update_generated_line_and_column(output);
-        // A position mapped again where something was printed since is another token, such as
-        // the argument of a call that starts at that argument, so it keeps its own mapping.
-        let printed_since = self.tokens.last().is_none_or(|last| {
-            last.get_dst_line() != self.generated_line
-                || last.get_dst_col() != self.generated_column
-        });
-        if self.last_position == Some(position) && !printed_since {
+        if self.last_position == Some(position) && !self.printed_on_line_since(output) {
             if let Some(name) = name
                 && !self.last_token_has_name
             {
@@ -219,6 +212,7 @@ impl<'a> SourcemapBuilder<'a> {
             return;
         }
         let (original_line, original_column) = self.search_original_line_and_column(position);
+        self.update_generated_line_and_column(output);
         let name_id = name.map(|s| self.add_name(s));
         let token = oxc_sourcemap::Token::new(
             self.generated_line,
@@ -243,6 +237,16 @@ impl<'a> SourcemapBuilder<'a> {
         }
         self.last_position = Some(position);
         self.last_token_has_name = name_id.is_some();
+    }
+
+    /// Whether text was printed on the last token's line since that token. A position mapped
+    /// again after it is another token, such as the argument of a call that starts at that
+    /// argument, so it keeps its own mapping. On a later line it repeats the last token, which
+    /// covering that line does too.
+    fn printed_on_line_since(&self, output: &[u8]) -> bool {
+        let printed = &output[self.last_generated_update..];
+        !printed.is_empty()
+            && !printed.iter().any(|&byte| matches!(byte, b'\n' | b'\r' | LS_OR_PS_FIRST_BYTE))
     }
 
     fn add_name(&mut self, name: &'a str) -> u32 {

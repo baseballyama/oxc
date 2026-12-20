@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ eslint(no-nonoctal-decimal-escape): Don't use '\8' escape sequence.

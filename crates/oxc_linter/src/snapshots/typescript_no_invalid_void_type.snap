@@ -1,6 +1,5 @@
 ---
 source: crates/oxc_linter/src/tester.rs
-assertion_line: 527
 ---
 
   ⚠ typescript(no-invalid-void-type): Use `void` only as a return type.

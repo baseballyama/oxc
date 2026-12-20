@@ -11,16 +11,16 @@ Identifier `f` has already been declared
 Identifier `g` has already been declared
 
 semantic Error: tasks/coverage/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js
-Expected a semicolon or an implicit semicolon after a statement, but found none
+Expected `,` but found `do`
 
 semantic Error: tasks/coverage/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-import-meta-in-async-do/input.js
-Expected a semicolon or an implicit semicolon after a statement, but found none
+Expected `,` but found `do`
 
 semantic Error: tasks/coverage/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-using/input.js
 'using' declarations are not allowed at the top level of a script
 
 semantic Error: tasks/coverage/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/script-await-in-async-do/input.js
-Expected a semicolon or an implicit semicolon after a statement, but found none
+Expected `,` but found `do`
 
 semantic Error: tasks/coverage/babel/packages/babel-parser/test/fixtures/es2015/let/export-default-let-with-linebreak-and-keyword/input.js
 Cannot use export statement outside a module

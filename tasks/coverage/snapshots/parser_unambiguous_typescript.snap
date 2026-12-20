@@ -2,4 +2,6 @@ commit: 9cb19ed1
 
 parser_unambiguous_typescript Summary:
 AST Parsed     : 17045/17045 (100.00%)
-Positive Passed: 17045/17045 (100.00%)
+Positive Passed: 17044/17045 (99.99%)
+AST: tasks/coverage/typescript/tsc/testdata/tests/cases/compiler/exportDefaultAsyncFunction2.ts/a.ts
+

@@ -1,3 +1,7 @@
 parser_unambiguous_misc Summary:
-AST Parsed     : 597/597 (100.00%)
-Positive Passed: 597/597 (100.00%)
+AST Parsed     : 598/598 (100.00%)
+Positive Passed: 596/598 (99.67%)
+Diagnostics: tasks/coverage/misc/fail/js-export-default-interface.js
+
+AST: tasks/coverage/misc/fail/oxc-22684.js
+

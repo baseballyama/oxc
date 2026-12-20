@@ -17287,6 +17287,10 @@ rebuilt        : ["use"]
 
 semantic Error: tasks/coverage/typescript/tsc/testdata/tests/cases/compiler/malformedDestructuringAssignmentTransformVariants.ts
 Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
 
 semantic Error: tasks/coverage/typescript/tsc/testdata/tests/cases/compiler/mappedToToIndexSignatureInference.ts
 Bindings mismatch:

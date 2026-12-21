@@ -40,8 +40,9 @@ pub use arrow_function_expression::{
 };
 pub use binary_like_expression::{BinaryLikeExpression, BinaryLikeOperator, should_flatten};
 pub use embedded::{
-    FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
-    object_prints_double_brace, root_wrapper, split_host_suffix,
+    FormatExpressionRoot, FormatName, FormatRoot, check_expression_root, check_root,
+    host_js_string, host_markup, host_pipe, host_raw_text, object_prints_double_brace,
+    root_wrapper, split_host_suffix,
 };
 pub use semicolon::write_comments_before_closing_paren;
 pub use template::embed_hug;

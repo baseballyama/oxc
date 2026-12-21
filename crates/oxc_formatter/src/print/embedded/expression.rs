@@ -32,22 +32,33 @@ pub(super) fn check(
     root: ExpressionRoot,
     embedded_in: JsEmbeddedIn,
 ) -> Result<(), OxcDiagnostic> {
-    // An expression that ends inside the source closes the wrapper's paren (`a) + (b`)
     let [Statement::ExpressionStatement(statement)] = program.body.as_slice() else {
         return Err(shape_error());
     };
-    let span = statement.expression.span();
-    if !program.directives.is_empty()
-        || (span.start as usize) < source.start
-        || span.end as usize > source.end
-    {
+    if !program.directives.is_empty() {
+        return Err(shape_error());
+    }
+    check_expression(program, &statement.expression, source, root, embedded_in)
+}
+
+/// [`check`] of `expression`, the code of `program`, which may hold it or not.
+pub(super) fn check_expression(
+    program: &Program<'_>,
+    expression: &Expression<'_>,
+    source: Range<usize>,
+    root: ExpressionRoot,
+    embedded_in: JsEmbeddedIn,
+) -> Result<(), OxcDiagnostic> {
+    // An expression that ends inside the source closes the wrapper's paren (`a) + (b`)
+    let span = expression.span();
+    if (span.start as usize) < source.start || span.end as usize > source.end {
         return Err(shape_error());
     }
     // A comment is none to the host, which reads `/* a */` as code (Angular, a regex):
     // the comma it may print after one would change it (`f(1, /* a */)`)
     if embedded_in.template_expressions_only
         && (!program.comments.is_empty()
-            || !template_expressions::is_template_expression(&statement.expression))
+            || !template_expressions::is_template_expression(expression))
     {
         return Err(OxcDiagnostic::error(
             "The code holds syntax the host reads otherwise or not at all; it is preserved as-is",
@@ -58,7 +69,7 @@ pub(super) fn check(
     // In the source's parens or the host's, it reads as one value, as printed
     if embedded_in.inlines_code
         && !root.in_parens
-        && matches!(statement.expression, Expression::SequenceExpression(_))
+        && matches!(expression, Expression::SequenceExpression(_))
         && skip_trivia(program, &source, source.start) == span.start as usize
     {
         return Err(OxcDiagnostic::error(
@@ -66,9 +77,7 @@ pub(super) fn check(
         ));
     }
     // Read as statements, it does not compile; the parens it prints in would make it
-    if root.reads_as_statements
-        && starts_declaration_as_statements(program, &statement.expression, source)
-    {
+    if root.reads_as_statements && starts_declaration_as_statements(program, expression, source) {
         return Err(OxcDiagnostic::error(
             "The code starts a declaration or a block where the host reads statements; it is preserved as-is",
         ));
@@ -163,6 +172,30 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatName<'a> {
             self.layout,
             false,
             false,
+            f,
+        );
+    }
+}
+
+/// [`super::FormatRoot`] of an expression the host parsed ([`crate::expression_to_ir`]), the code of a `program` without statements.
+pub struct FormatExpressionRoot<'a, 'b> {
+    pub program: &'b AstNode<'b, 'a, Program<'a>>,
+    pub expression: &'a Expression<'a>,
+    pub root: ExpressionRoot,
+    /// [`super::FormatRoot::ends_in_line_comment`].
+    pub ends_in_line_comment: bool,
+    /// The host's text after it ([`crate::ExpressionRoot::host_suffix`]).
+    pub suffix: &'a str,
+}
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatExpressionRoot<'a, '_> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_expression(
+            self.program,
+            self.expression,
+            self.root,
+            self.ends_in_line_comment,
+            self.suffix,
             f,
         );
     }

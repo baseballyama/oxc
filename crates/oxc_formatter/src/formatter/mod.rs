@@ -51,7 +51,8 @@ pub fn format<'ast>(
     // A root `Document` owns a fresh class scope;
     // a root nested on the same session (a JSDoc snippet) must not take its host's classes.
     let session = session.with_new_tailwind_scope();
-    let (elements, context) = build_ir(context, &session, arguments);
+    let code_len = context.source_text().len();
+    let (elements, context) = build_ir(context, &session, arguments, code_len);
 
     let ir = Document::new(elements, session.take_sorted_tailwind_classes());
 
@@ -61,15 +62,17 @@ pub fn format<'ast>(
 /// Builds the IR on `session` as is, returning it with the context.
 /// For embedding into another formatter's document ([`crate::format_to_ir`]),
 /// whose Tailwind classes go into the parent's scope (no fresh scope, no sort).
+/// `code_len` is the length of the code formatted, which may be a part of the context's source text.
 pub fn build_ir<'ast>(
     context: JsFormatContext<'ast>,
     session: &FormatSession<'ast>,
     arguments: Arguments<'_, 'ast, JsFormatContext<'ast>>,
+    code_len: usize,
 ) -> (ArenaVec<'ast, FormatElement<'ast>>, JsFormatContext<'ast>) {
-    // Pre-allocate buffer at 40% of source length (source_len * 2 / 5).
+    // Pre-allocate buffer at 40% of the code's length (code_len * 2 / 5).
     // Analysis of 4,891 VSCode files shows FormatElement buffer length is typically 19% of source (median),
     // with 95th percentile at 30-38% across all file sizes. This 0.4x multiplier avoids reallocation for 95%+ of files.
-    let capacity = (context.source_text().len() * 2) / 5;
+    let capacity = (code_len * 2) / 5;
 
     let mut state = FormatState::new_with_session(context, session.clone());
     let mut buffer = Formatter::with_capacity(capacity, &mut state);

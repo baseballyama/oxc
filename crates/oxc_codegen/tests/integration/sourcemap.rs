@@ -1017,7 +1017,7 @@ fn unmapped_output_lines_are_not_covered() {
 /// and a call with a generated callee maps nothing at its start.
 #[test]
 fn nodes_only_maps_as_esrap() {
-    let source = "if (first) { body(); }\nlet s = `a\nb`;\ncallee();\n";
+    let source = "if (first) { body(); } else { other(); }\nlet s = `a\nb`;\ncallee();\n";
     for nodes_only in [false, true] {
         let allocator = Allocator::default();
         let mut program = Source::from_str(source, SourceType::mjs(), &allocator).parse().program;
@@ -1047,6 +1047,10 @@ fn nodes_only_maps_as_esrap() {
                 && token.get_source_id().is_none()
         });
         assert_eq!(unmapped_close, !nodes_only, "the `}}` of a generated block\n{code}");
+        let unmapped_else = map.get_tokens().any(|token| {
+            token.get_dst_line() == line_of("else") && token.get_source_id().is_none()
+        });
+        assert_eq!(unmapped_else, !nodes_only, "the `else` of a generated `if`\n{code}");
         assert_eq!(
             tokens.contains(&(line_of("b`"), 0)),
             !nodes_only,

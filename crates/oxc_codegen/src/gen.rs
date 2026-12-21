@@ -372,7 +372,7 @@ fn print_if(if_stmt: &IfStatement<'_>, p: &mut Codegen, ctx: Context) {
     if let Some(alternate) = if_stmt.alternate.as_ref() {
         p.print_semicolon_if_needed();
         p.print_space_before_identifier();
-        if if_stmt.span.is_empty() {
+        if if_stmt.span.is_empty() && !p.options.source_map_nodes_only {
             p.add_unmapped_source_mapping();
         }
         p.print_str("else");

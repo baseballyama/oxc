@@ -90,7 +90,7 @@ pub fn format_with_session<'a>(
     source: Source<'a>,
     options: JsFormatOptions,
 ) -> FormatReturn<'a> {
-    let (source_text, program) = parse(source, None);
+    let (source_text, program) = parse(source, None, false);
     let result = program.and_then(|program| format_program_with_session(session, program, options));
     FormatReturn { source_text, result }
 }
@@ -145,7 +145,9 @@ pub fn format_to_ir<'a>(
     let (prefix, suffix) = print::root_wrapper(root);
     let wrapped = Source::from_strs([prefix, source_text, suffix], source_type, allocator);
     // Its labels moved into `source_text`, clamped to it (`(a +⏎)` fails at the wrapper's `)`)
-    let program = parse(wrapped, embedded_in.keeps_recovered).1.map_err(|mut err| {
+    let parsed =
+        parse(wrapped, embedded_in.keeps_recovered, embedded_in.whitespace_beyond_ecmascript);
+    let program = parsed.1.map_err(|mut err| {
         let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
         let len = u32::try_from(source_text.len()).unwrap_or(u32::MAX);
         let clamp = |offset: u32| offset.saturating_sub(prefix_len).min(len);
@@ -299,14 +301,22 @@ pub fn format_program_with_session<'a>(
 /// Use this when you need to control parse-error handling
 /// or isolate parsing from formatting (perf/allocation measurement, error-tolerant harnesses).
 /// Inspect the returned `ParserReturn` (`errors` / `fatal_error`) and pass `&ret.program` to [`format_program`].
-pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
+pub fn parse_for_format(source: Source<'_>) -> ParserReturn<'_> {
+    parse_for_format_with(source, false)
+}
+
+/// [`parse_for_format`], with U+0085 and U+200B as whitespace when `whitespace_beyond_ecmascript`.
+fn parse_for_format_with(
+    mut source: Source<'_>,
+    whitespace_beyond_ecmascript: bool,
+) -> ParserReturn<'_> {
     // Always enable JSX for JavaScript source types (no syntax conflict)
     let source_type = source.source_type();
     if source_type.is_javascript() {
         source.set_source_type(source_type.with_jsx(true));
     }
 
-    source.parse_with_options(PARSE_OPTIONS)
+    source.parse_with_options(ParseOptions { whitespace_beyond_ecmascript, ..PARSE_OPTIONS })
 }
 
 const PARSE_OPTIONS: ParseOptions = ParseOptions {
@@ -318,6 +328,7 @@ const PARSE_OPTIONS: ParseOptions = ParseOptions {
     // analysis on this AST, and semantic requires hashed `Ident`s.
     enable_ident_hashes: cfg!(feature = "detect_code_removal"),
     build_module_record: false,
+    whitespace_beyond_ecmascript: false,
 };
 
 /// Parse `source` and promote the `Program` to the arena lifetime.
@@ -334,9 +345,10 @@ const PARSE_OPTIONS: ParseOptions = ParseOptions {
 fn parse(
     source: Source<'_>,
     keeps_recovered: Option<fn(&OxcDiagnostic, &Program<'_>) -> bool>,
+    whitespace_beyond_ecmascript: bool,
 ) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
-    let ret = parse_for_format(source);
+    let ret = parse_for_format_with(source, whitespace_beyond_ecmascript);
     let source_text = ret.program.source_text;
     let kept = !ret.fatal_error
         && keeps_recovered.is_some_and(|keeps| {

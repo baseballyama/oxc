@@ -200,6 +200,9 @@ pub struct JsEmbeddedIn {
     /// asking the program where a diagnostic has no code.
     pub keeps_recovered:
         Option<fn(&oxc_diagnostics::OxcDiagnostic, &oxc_ast::ast::Program<'_>) -> bool>,
+    /// The host reads U+0085 and U+200B as whitespace, as Prettier's `typescript` parser does:
+    /// the code parses with [`oxc_parser::ParseOptions::whitespace_beyond_ecmascript`].
+    pub whitespace_beyond_ecmascript: bool,
 }
 
 /// How a host reads its markup written as the code's JSX ([`JsEmbeddedIn::jsx_markup`]).

@@ -541,10 +541,14 @@ fn removed_paren_maps_to_inner_token() {
 }
 
 /// The tokens of `source_text` printed after `edit` changes the expression of its first
-/// statement, which must be `x = ...;`.
-fn edited_tokens(source_text: &str, edit: impl FnOnce(&mut Expression)) -> Vec<Mapping> {
+/// statement, which must be `x = ...;`, with [`CodegenOptions::source_map_nodes_only`] as given.
+fn edited_tokens(
+    source_text: &str,
+    nodes_only: bool,
+    edit: impl FnOnce(&mut Expression),
+) -> Vec<Mapping> {
     let allocator = Allocator::default();
-    let ret = Parser::new(&allocator, source_text, SourceType::mjs()).parse();
+    let ret = Source::from_str(source_text, SourceType::mjs(), &allocator).parse();
     assert!(ret.diagnostics.is_empty(), "parse errors: {:?}", ret.diagnostics);
     let mut program = ret.program;
     let Statement::ExpressionStatement(statement) = &mut program.body[0] else {
@@ -555,7 +559,7 @@ fn edited_tokens(source_text: &str, edit: impl FnOnce(&mut Expression)) -> Vec<M
     };
     edit(&mut assignment.right);
     Codegen::new()
-        .with_options(default_options())
+        .with_options(CodegenOptions { source_map_nodes_only: nodes_only, ..default_options() })
         .build(&program)
         .map
         .expect("sourcemap should be generated")
@@ -575,7 +579,7 @@ fn unlocate_identifier(expression: &mut Expression) {
 // A node maps its start at its first printed token, even when that token has no position.
 #[test]
 fn a_node_maps_its_start_at_a_first_token_without_one() {
-    let tokens = edited_tokens("x = foo(bar);", |e| {
+    let tokens = edited_tokens("x = foo(bar);", true, |e| {
         let Expression::CallExpression(call) = e else { unreachable!("a call") };
         unlocate_identifier(&mut call.callee);
     });
@@ -585,7 +589,7 @@ fn a_node_maps_its_start_at_a_first_token_without_one() {
 // A start waiting for its token passes over the parenthesis that wraps the node.
 #[test]
 fn a_node_start_passes_over_its_wrapping_parenthesis() {
-    let tokens = edited_tokens("x = (a || b) && c;", |e| {
+    let tokens = edited_tokens("x = (a || b) && c;", true, |e| {
         let Expression::LogicalExpression(and) = e else { unreachable!("`&&`") };
         let Expression::ParenthesizedExpression(parenthesized) = &mut and.left else {
             unreachable!("`(a || b)`")
@@ -602,11 +606,15 @@ fn a_node_start_passes_over_its_wrapping_parenthesis() {
 // A unary operator maps the position after it, at its operand.
 #[test]
 fn a_unary_operator_maps_its_operand_position() {
-    let tokens = edited_tokens("x = -foo;", |e| {
+    let unlocate_operand = |e: &mut Expression| {
         let Expression::UnaryExpression(unary) = e else { unreachable!("a unary") };
         unlocate_identifier(&mut unary.argument);
-    });
+    };
+    let tokens = edited_tokens("x = -foo;", true, unlocate_operand);
     assert!(has_mapping(&tokens, pos(0, 5), pos(0, 5)), "the operand maps after `-`");
+    // Only the option maps as esrap does.
+    let tokens = edited_tokens("x = -foo;", false, unlocate_operand);
+    assert!(!has_mapping(&tokens, pos(0, 5), pos(0, 5)), "no mapping after `-` by default");
 }
 
 #[test]
@@ -1044,9 +1052,9 @@ fn nodes_only_maps_as_esrap() {
             !nodes_only,
             "the template's second line\n{code}"
         );
-        assert_eq!(
+        // Both map the call there: upstream for a stack trace, esrap as the call's start.
+        assert!(
             tokens.contains(&(line_of("callee"), 0)),
-            !nodes_only,
             "the start of a call with a generated callee\n{code}"
         );
     }

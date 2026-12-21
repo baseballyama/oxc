@@ -57,8 +57,8 @@ pub struct CodegenOptions {
 
     /// Map the source the way esrap does: only where a printed node starts or ends. A line no
     /// mapping reaches stays uncovered, a generated `if` maps its test, the `}` of a generated
-    /// block maps where the last statement in it ends, and a call with a generated callee maps
-    /// nothing of its own.
+    /// block maps where the last statement in it ends, and an expression maps its start at the
+    /// first token it prints, past whitespace, comments and a parenthesis that wraps it.
     ///
     /// Default is `false`.
     pub source_map_nodes_only: bool,

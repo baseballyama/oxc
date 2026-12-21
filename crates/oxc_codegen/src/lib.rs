@@ -1490,7 +1490,8 @@ impl<'a> Codegen<'a> {
     /// Map the start of a node that begins printing now to the first byte it prints.
     #[cfg(feature = "sourcemap")]
     fn add_pending_start(&mut self, span: Span) {
-        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut()
+        if self.options.source_map_nodes_only
+            && let Some(sourcemap_builder) = self.sourcemap_builder.as_mut()
             && !span.is_empty()
         {
             sourcemap_builder.add_pending_start(self.code.as_bytes(), span.start);

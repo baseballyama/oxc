@@ -2287,7 +2287,7 @@ impl GenExpr for UnaryExpression<'_> {
             let operator = self.operator.as_str();
             // What follows the operator maps to the source right after it, as esrap maps it.
             #[expect(clippy::cast_possible_truncation)]
-            let after = (!self.span.is_empty())
+            let after = (p.options.source_map_nodes_only && !self.span.is_empty())
                 .then(|| Span::new(self.span.start + operator.len() as u32, self.span.end));
             if self.operator.is_keyword() {
                 p.print_space_before_identifier();

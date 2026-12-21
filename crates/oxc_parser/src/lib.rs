@@ -465,6 +465,13 @@ pub struct ParseOptions {
     ///
     /// Default: `true`
     pub enable_ident_hashes: bool,
+
+    /// Lex U+0085 (NEXT LINE) and U+200B (ZERO WIDTH SPACE) as whitespace and list them with the
+    /// irregular whitespace, instead of reporting them as invalid characters. ECMAScript has
+    /// neither as whitespace, so this is for a host whose own parser decides what they mean.
+    ///
+    /// Default: `false`
+    pub whitespace_beyond_ecmascript: bool,
 }
 
 impl Default for ParseOptions {
@@ -476,6 +483,7 @@ impl Default for ParseOptions {
             preserve_parens: true,
             allow_v8_intrinsics: false,
             enable_ident_hashes: true,
+            whitespace_beyond_ecmascript: false,
         }
     }
 }
@@ -1143,9 +1151,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let source_text = source.source_text();
         let source_type = source.source_type();
 
+        let mut lexer = Lexer::new(&source, config.lexer_config(), brand_origin);
+        lexer.whitespace_beyond_ecmascript = options.whitespace_beyond_ecmascript;
         Self {
             options,
-            lexer: Lexer::new(&source, config.lexer_config(), brand_origin),
+            lexer,
             source_type,
             source_text,
             errors: vec![],
@@ -2417,6 +2427,30 @@ mod test {
                 });
                 assert!(ret.program.directives.is_empty(), "{source_text}");
                 assert_eq!(ret.program.body.len(), body_length, "{source_text}");
+            }
+        }
+    }
+
+    #[test]
+    fn whitespace_beyond_ecmascript() {
+        let allocator = Allocator::default();
+        for source_type in [SourceType::mjs(), SourceType::ts()] {
+            for wide in [false, true] {
+                let source =
+                    Source::from_str("var\u{85}x;\nvar\u{200B}y;", source_type, &allocator);
+                let ret = source.parse_with_options(ParseOptions {
+                    whitespace_beyond_ecmascript: wide,
+                    ..ParseOptions::default()
+                });
+                assert_eq!(
+                    ret.diagnostics.is_empty(),
+                    wide,
+                    "{source_type:?}: {:?}",
+                    ret.diagnostics
+                );
+                let expected: &[Span] =
+                    if wide { &[Span::new(3, 5), Span::new(11, 14)] } else { &[] };
+                assert_eq!(&*ret.irregular_whitespaces, expected, "{source_type:?}");
             }
         }
     }

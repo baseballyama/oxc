@@ -104,6 +104,9 @@ pub struct Lexer<'a, C: Config> {
 
     source_type: SourceType,
 
+    /// See [`crate::ParseOptions::whitespace_beyond_ecmascript`].
+    pub(crate) whitespace_beyond_ecmascript: bool,
+
     /// Start of the token currently being lexed.
     token_start: u32,
 
@@ -165,6 +168,7 @@ impl<'a, C: Config> Lexer<'a, C> {
             allocator,
             source,
             source_type,
+            whitespace_beyond_ecmascript: false,
             token_start: 0,
             // The first token is at the start of file, so is always on a new line
             pending: PendingToken::START_OF_FILE,

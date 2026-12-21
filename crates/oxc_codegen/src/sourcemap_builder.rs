@@ -87,6 +87,8 @@ pub struct SourcemapBuilder<'a> {
     // Positions in this interval are on the cached line and have ASCII columns.
     last_line_start: u32,
     last_line_ascii_len: u32,
+    /// Whether a line no mapping reaches gets one at its start (see [`Self::cover_line`]).
+    cover_lines: bool,
 }
 
 impl<'a> SourcemapBuilder<'a> {
@@ -111,7 +113,13 @@ impl<'a> SourcemapBuilder<'a> {
             last_line_lookup: 0,
             last_line_start: 0,
             last_line_ascii_len: 0,
+            cover_lines: true,
         }
+    }
+
+    /// Leave a line no mapping reaches without a token, as esrap does.
+    pub fn leave_lines_uncovered(&mut self) {
+        self.cover_lines = false;
     }
 
     /// Account for the output printed after the last mapping, so the generated lines there are
@@ -407,6 +415,9 @@ impl<'a> SourcemapBuilder<'a> {
     #[cold]
     #[inline(never)]
     fn cover_line(&mut self) {
+        if !self.cover_lines {
+            return;
+        }
         if let Some(&last) = self.tokens.last()
             && let Some(source_id) = last.get_source_id()
         {

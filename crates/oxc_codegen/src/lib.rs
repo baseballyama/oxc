@@ -391,7 +391,11 @@ impl<'a> Codegen<'a> {
         self.build_comments(&program.comments);
         #[cfg(feature = "sourcemap")]
         if let Some(path) = &self.options.source_map_path {
-            self.sourcemap_builder = Some(SourcemapBuilder::new(path, program.source_text));
+            let mut builder = SourcemapBuilder::new(path, program.source_text);
+            if self.options.source_map_nodes_only {
+                builder.leave_lines_uncovered();
+            }
+            self.sourcemap_builder = Some(builder);
         }
         program.print(&mut self, Context::default());
         if self.line_due {
@@ -1463,7 +1467,7 @@ impl<'a> Codegen<'a> {
     /// module body. A generated block, such as a bundler's module wrapper, ends the source range
     /// instead, so its `}` does not inherit the mapping of the last statement inside it.
     fn add_source_mapping_block_end(&mut self, span: Span) {
-        if span.is_empty() {
+        if span.is_empty() && !self.options.source_map_nodes_only {
             self.add_unmapped_source_mapping();
         } else {
             self.add_source_mapping_end(span);

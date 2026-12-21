@@ -934,3 +934,51 @@ fn unmapped_output_lines_are_not_covered() {
         [Some((0, 0)), Some((0, 15)), None, Some((1, 6))]
     );
 }
+
+/// `source_map_nodes_only` maps where printed nodes start or end, as esrap does: a generated
+/// `if` maps its test, a generated block's `}` maps, a line no mapping reaches stays uncovered,
+/// and a call with a generated callee maps nothing at its start.
+#[test]
+fn nodes_only_maps_as_esrap() {
+    let source = "if (first) { body(); }\nlet s = `a\nb`;\ncallee();\n";
+    for nodes_only in [false, true] {
+        let allocator = Allocator::default();
+        let mut program = Source::from_str(source, SourceType::mjs(), &allocator).parse().program;
+        let Statement::IfStatement(statement) = &mut program.body[0] else { unreachable!() };
+        statement.span = Span::default();
+        let Statement::BlockStatement(block) = &mut statement.consequent else { unreachable!() };
+        block.span = Span::default();
+        let Statement::ExpressionStatement(call) = &mut program.body[2] else { unreachable!() };
+        let Expression::CallExpression(call) = &mut call.expression else { unreachable!() };
+        let Expression::Identifier(callee) = &mut call.callee else { unreachable!() };
+        callee.span = Span::default();
+        let output = Codegen::new()
+            .with_options(CodegenOptions { source_map_nodes_only: nodes_only, ..default_options() })
+            .build(&program);
+        let map = output.map.unwrap();
+        let code = &output.code;
+        let at = |needle: &str| is_mapped_at(code, &map, code.find(needle).unwrap());
+        assert_eq!(at("first"), nodes_only, "the test of a generated `if`\n{code}");
+        let tokens: Vec<_> =
+            map.get_tokens().map(|token| (token.get_dst_line(), token.get_dst_col())).collect();
+        let line_of = |needle: &str| {
+            let offset = code.find(needle).unwrap();
+            u32::try_from(code[..offset].bytes().filter(|&byte| byte == b'\n').count()).unwrap()
+        };
+        let unmapped_close = map.get_tokens().any(|token| {
+            (token.get_dst_line(), token.get_dst_col()) == (line_of("}"), 0)
+                && token.get_source_id().is_none()
+        });
+        assert_eq!(unmapped_close, !nodes_only, "the `}}` of a generated block\n{code}");
+        assert_eq!(
+            tokens.contains(&(line_of("b`"), 0)),
+            !nodes_only,
+            "the template's second line\n{code}"
+        );
+        assert_eq!(
+            tokens.contains(&(line_of("callee"), 0)),
+            !nodes_only,
+            "the start of a call with a generated callee\n{code}"
+        );
+    }
+}

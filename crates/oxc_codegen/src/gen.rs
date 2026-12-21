@@ -312,7 +312,7 @@ fn print_if(if_stmt: &IfStatement<'_>, p: &mut Codegen, ctx: Context) {
     // compared by React Compiler cache checks. Mapping those expressions makes
     // coverage tools attribute the generated branches to the original source.
     #[cfg(feature = "sourcemap")]
-    let synthetic_sourcemap = if if_stmt.span.is_empty() {
+    let synthetic_sourcemap = if if_stmt.span.is_empty() && !p.options.source_map_nodes_only {
         p.add_unmapped_source_mapping();
         p.sourcemap_builder.take()
     } else {
@@ -1827,7 +1827,8 @@ impl GenExpr for CallExpression<'_> {
             if pure {
                 p.add_source_mapping(self.span);
                 p.print_annotation_comment(self.span.start, AnnotationKind::Pure, false);
-            } else if callee_start_span(&self.callee).is_empty() {
+            } else if callee_start_span(&self.callee).is_empty() && !p.options.source_map_nodes_only
+            {
                 // A callee that starts with a generated node, such as a helper reference or
                 // `Math` in `Math.pow(a, b)`, prints no mapping at the start of the call. A stack
                 // trace reports a call at its callee, so map the call's own span there instead.

@@ -132,14 +132,7 @@ pub fn format_to_ir<'a>(
 
     // Fast path: a name, about half of a Vue template's values, prints as written with no parse (`FormatName`)
     if let Some(content) = print::FormatName::new(allocator, source_text, root, host_suffix) {
-        let js_context =
-            JsFormatContext::new(content.name, source_type, &[], options, 0, allocator);
-        let (ir, _) = formatter::build_ir(
-            js_context,
-            session,
-            oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
-        );
-        return Ok(EmbeddedIr { ir });
+        return Ok(name_ir(session, &content, source_type, options));
     }
 
     let (prefix, suffix) = print::root_wrapper(root);
@@ -222,13 +215,7 @@ pub fn expression_to_ir<'a>(
     if let Some(content) =
         print::FormatName::new(allocator, code, JsRoot::Expression(root), host_suffix)
     {
-        let js_context = JsFormatContext::new(content.name, source_type, &[], options);
-        let (ir, _) = formatter::build_ir(
-            js_context,
-            session,
-            oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
-        );
-        return Ok(EmbeddedIr { ir });
+        return Ok(name_ir(session, &content, source_type, options));
     }
     // The program the code would parse to, without its one statement: the expression is the host's
     #[expect(clippy::cast_possible_truncation)] // Offsets fit in `u32`, as the host's spans do
@@ -243,7 +230,7 @@ pub fn expression_to_ir<'a>(
         &oxc_ast::builder::DummyAstBuilder::new(allocator),
     ));
     let ends_in_line_comment =
-        print::check_expression_root(program, expression, source, root, embedded_in)?;
+        print::check_expression_root(program, expression, source.clone(), root, embedded_in)?;
     let node = AstNode::new(&*program, AstNodes::Dummy());
     let content = print::FormatExpressionRoot {
         program: &node,
@@ -252,7 +239,7 @@ pub fn expression_to_ir<'a>(
         ends_in_line_comment,
         suffix: host_suffix,
     };
-    embedded_ir(session, program, options, embedded_in, None, 0, &content)
+    embedded_ir(session, program, source, options, embedded_in, None, &content)
 }
 
 /// [`program_to_ir`] with the host's markup and the host's text after the root, as
@@ -268,23 +255,39 @@ fn program_to_ir_with<'a>(
     preformatted: Option<Preformatted<'a>>,
     host_suffix: &'a str,
 ) -> Result<EmbeddedIr<'a>, EmbeddedError> {
-    // The offsets of `preformatted` are the code's: the program's less the wrapper's start
-    let code_start = u32::try_from(source.start).unwrap_or(0);
-    let ends_in_line_comment = print::check_root(program, source, root, embedded_in)?;
+    let ends_in_line_comment = print::check_root(program, source.clone(), root, embedded_in)?;
     let node = AstNode::new(program, AstNodes::Dummy());
     let content =
         print::FormatRoot { program: &node, root, ends_in_line_comment, suffix: host_suffix };
-    embedded_ir(session, program, options, embedded_in, preformatted, shift, &content)
+    embedded_ir(session, program, source, options, embedded_in, preformatted, &content)
 }
 
-/// The IR of `content`, the root of an embedded part's `program`.
+/// The IR of a name ([`print::FormatName`]), which needs no program.
+fn name_ir<'a>(
+    session: &FormatSession<'a>,
+    content: &print::FormatName<'a>,
+    source_type: SourceType,
+    options: JsFormatOptions,
+) -> EmbeddedIr<'a> {
+    let js_context =
+        JsFormatContext::new(content.name, source_type, &[], options, 0, session.allocator());
+    let (ir, _) = formatter::build_ir(
+        js_context,
+        session,
+        oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(content)]),
+        content.name.len(),
+    );
+    EmbeddedIr { ir }
+}
+
+/// The IR of `content`, the root of an embedded part's `program`, the code at `source` of its text.
 fn embedded_ir<'a>(
     session: &FormatSession<'a>,
     program: &'a Program<'a>,
+    source: std::ops::Range<usize>,
     mut options: JsFormatOptions,
     embedded_in: JsEmbeddedIn,
     preformatted: Option<Preformatted<'a>>,
-    shift: u32,
     content: &impl Format<'a, JsFormatContext<'a>>,
 ) -> Result<EmbeddedIr<'a>, EmbeddedError> {
     // A template language's host rejects a trailing comma in a call's arguments and an arrow's params (Angular's `f(a,)`, see `JsEmbeddedIn::template_expressions_only`):
@@ -292,6 +295,9 @@ fn embedded_ir<'a>(
     if embedded_in.template_expressions_only && options.trailing_commas == TrailingCommas::All {
         options.trailing_commas = TrailingCommas::Es5;
     }
+    // Where the code starts in the program, behind the wrapper of an embedded expression; the
+    // offsets of `preformatted` are the code's
+    let code_start = u32::try_from(source.start).unwrap_or(0);
     let mut js_context = JsFormatContext::new(
         program.source_text,
         program.source_type,
@@ -309,6 +315,7 @@ fn embedded_ir<'a>(
         js_context,
         session,
         oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
+        source.len(),
     );
 
     // Losing a comment is worse than leaving the code as written

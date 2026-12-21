@@ -12,7 +12,7 @@ mod params;
 mod program;
 mod template_expressions;
 
-pub use expression::{FormatName, object_prints_double_brace};
+pub use expression::{FormatExpressionRoot, FormatName, object_prints_double_brace};
 
 use std::ops::Range;
 
@@ -64,38 +64,7 @@ pub fn check_root(
     root: JsRoot,
     embedded_in: JsEmbeddedIn,
 ) -> Result<bool, OxcDiagnostic> {
-    let inlines_code = embedded_in.inlines_code;
-    // A host that inlines the code needs a line comment it ends in closed, or it comments out what follows there.
-    // Unclosed, the comment runs up to the code's end
-    if inlines_code
-        && program
-            .comments
-            .last()
-            .is_some_and(|comment| comment.is_line() && comment.span.end as usize == source.end)
-    {
-        return Err(OxcDiagnostic::error(
-            "A line comment ends the code without a line break; the code is preserved as-is",
-        ));
-    }
-    // A line comment among the comments after the code's last token (`a // c⏎/* d */` too) makes it print on its own lines,
-    // so a line break closes it again before what the host puts after it
-    let mut end = source.end;
-    let ends_in_line_comment = program
-        .comments
-        .iter()
-        .rev()
-        .take_while(|comment| {
-            let after = &program.source_text[comment.span.end as usize..end];
-            end = comment.span.start as usize;
-            after.chars().all(|c| is_white_space(c) || is_line_terminator(c))
-        })
-        .any(Comment::is_line);
-    // It would take in the host's text after the code
-    if ends_in_line_comment && matches!(root, JsRoot::Expression(root) if root.host_suffix > 0) {
-        return Err(OxcDiagnostic::error(
-            "A line comment ends the code before the host's text; the code is preserved as-is",
-        ));
-    }
+    let ends_in_line_comment = check_comments(program, &source, root, embedded_in)?;
 
     if matches!(root, JsRoot::Program { semicolons: ProgramSemicolons::MarksStatements, .. })
         && !program.body.is_empty()
@@ -129,6 +98,63 @@ pub fn check_root(
             expression::check(program, source, expression, embedded_in)?;
         }
         _ => return Err(shape_error()),
+    }
+    Ok(ends_in_line_comment)
+}
+
+/// [`check_root`] of `expression`, the host's parse of the code at `source` of `program`'s text,
+/// a program that holds the code's comments and no statement.
+pub fn check_expression_root(
+    program: &Program<'_>,
+    expression: &Expression<'_>,
+    source: Range<usize>,
+    root: crate::ExpressionRoot,
+    embedded_in: JsEmbeddedIn,
+) -> Result<bool, OxcDiagnostic> {
+    let ends_in_line_comment =
+        check_comments(program, &source, JsRoot::Expression(root), embedded_in)?;
+    expression::check_expression(program, expression, source, root, embedded_in)?;
+    Ok(ends_in_line_comment)
+}
+
+/// The checks of [`check_root`] on the code's comments, and whether it ends in a line comment.
+fn check_comments(
+    program: &Program<'_>,
+    source: &Range<usize>,
+    root: JsRoot,
+    embedded_in: JsEmbeddedIn,
+) -> Result<bool, OxcDiagnostic> {
+    let inlines_code = embedded_in.inlines_code;
+    // A host that inlines the code needs a line comment it ends in closed, or it comments out what follows there.
+    // Unclosed, the comment runs up to the code's end
+    if inlines_code
+        && program
+            .comments
+            .last()
+            .is_some_and(|comment| comment.is_line() && comment.span.end as usize == source.end)
+    {
+        return Err(OxcDiagnostic::error(
+            "A line comment ends the code without a line break; the code is preserved as-is",
+        ));
+    }
+    // A line comment among the comments after the code's last token (`a // c⏎/* d */` too) makes it print on its own lines,
+    // so a line break closes it again before what the host puts after it
+    let mut end = source.end;
+    let ends_in_line_comment = program
+        .comments
+        .iter()
+        .rev()
+        .take_while(|comment| {
+            let after = &program.source_text[comment.span.end as usize..end];
+            end = comment.span.start as usize;
+            after.chars().all(|c| is_white_space(c) || is_line_terminator(c))
+        })
+        .any(Comment::is_line);
+    // It would take in the host's text after the code
+    if ends_in_line_comment && matches!(root, JsRoot::Expression(root) if root.host_suffix > 0) {
+        return Err(OxcDiagnostic::error(
+            "A line comment ends the code before the host's text; the code is preserved as-is",
+        ));
     }
     Ok(ends_in_line_comment)
 }

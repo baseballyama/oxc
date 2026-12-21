@@ -10,30 +10,38 @@ use serde_json::Value;
 
 use super::{
     language::Language,
-    options::{
-        inject_filepath, inject_opt_in_plugin_payloads, inject_parser,
-        inject_tailwind_plugin_payload, to_prettier,
-    },
+    options::{inject_filepath, inject_tailwind_plugin_payload, to_prettier},
     oxfmtrc::FormatConfig,
     support::PrettierLanguage,
 };
 
 /// Formats a whole file of one language.
 pub trait HostFormatter: Send + Sync {
-    /// `options` are the Prettier options oxfmt would pass to Prettier for this text,
-    /// with `parser`, `filepath` and the payloads of the Tailwind CSS and the language's opt-in
-    /// plugin. `javascript` are the options oxfmt formats the language's scripts with, when
-    /// Prettier hands them back to it: `sort_imports` and `jsdoc` for a whole file, neither for
-    /// a part of one (a Markdown code block), whose scripts Prettier formats itself.
+    /// Formats `source_text`, the text of `file`.
     ///
     /// # Errors
     /// A message ready to print.
-    fn format(
-        &self,
-        source_text: &str,
-        options: &Value,
-        javascript: &JsFormatOptions,
-    ) -> Result<String, String>;
+    fn format(&self, source_text: &str, file: &HostedFile<'_>) -> Result<String, String>;
+}
+
+/// What oxfmt resolved for a file a host formats, typed as its own formatters take it.
+#[derive(Debug, Clone, Copy)]
+pub struct HostedFile<'a> {
+    /// The file, also for a part of it (a Markdown code block).
+    pub path: &'a Path,
+    /// The file's configuration, with its overrides and `.editorconfig` applied.
+    pub config: &'a FormatConfig,
+    /// The options oxfmt formats the language's scripts with, when Prettier hands them back to
+    /// it: `sort_imports` and `jsdoc` for a whole file, neither for a part of one, whose scripts
+    /// Prettier formats itself.
+    pub javascript: &'a JsFormatOptions,
+}
+
+impl HostedFile<'_> {
+    /// The options oxfmt gives a [`HostTailwindSorter`] for the file.
+    pub fn sorter_options(&self) -> Value {
+        prettier_options(self.config, self.path)
+    }
 }
 
 /// Sorts Tailwind CSS classes as prettier-plugin-tailwindcss's `sortClassAttributes` does.
@@ -138,15 +146,12 @@ impl HostedLanguage {
         config: &FormatConfig,
         javascript: &JsFormatOptions,
     ) -> Result<String, String> {
-        let mut options = prettier_options(config, path);
-        inject_parser(&mut options, self.language.parser());
-        inject_opt_in_plugin_payloads(&mut options, self.language, config);
-        self.formatter.format(source_text, &options, javascript)
+        self.formatter.format(source_text, &HostedFile { path, config, javascript })
     }
 }
 
 /// The Prettier options of the file at `path`, with its `filepath` and the Tailwind CSS plugin's
-/// payload: what a host gets for any language.
+/// payload: what a host's Tailwind CSS sorter gets.
 pub(super) fn prettier_options(config: &FormatConfig, path: &Path) -> Value {
     let mut options = to_prettier(config);
     inject_filepath(&mut options, path);
@@ -173,19 +178,18 @@ mod tests {
         ConfigScopes, FormatResult, ResolveOutcome, SourceFormatter, support::FormatStrategy,
     };
 
-    /// Echoes the options it receives, so a test reads what oxfmt hands a host.
+    /// Echoes what it receives, so a test reads what oxfmt hands a host.
     struct Echo;
 
     impl HostFormatter for Echo {
-        fn format(
-            &self,
-            _source_text: &str,
-            options: &Value,
-            javascript: &JsFormatOptions,
-        ) -> Result<String, String> {
-            let mut options = options.clone();
-            options["sortsImports"] = json!(javascript.sort_imports.is_some());
-            Ok(format!("{options}\n"))
+        fn format(&self, _source_text: &str, file: &HostedFile<'_>) -> Result<String, String> {
+            let echoed = json!({
+                "config": file.config,
+                "path": file.path,
+                "sortsImports": file.javascript.sort_imports.is_some(),
+                "sorterOptions": file.sorter_options(),
+            });
+            Ok(format!("{echoed}\n"))
         }
     }
 
@@ -196,13 +200,9 @@ mod tests {
 
     #[cfg(not(feature = "napi"))]
     impl HostFormatter for Collapse {
-        fn format(
-            &self,
-            source_text: &str,
-            _options: &Value,
-            javascript: &JsFormatOptions,
-        ) -> Result<String, String> {
+        fn format(&self, source_text: &str, file: &HostedFile<'_>) -> Result<String, String> {
             let words: Vec<&str> = source_text.split_whitespace().collect();
+            let javascript = file.javascript;
             let (sorts, jsdoc) = (javascript.sort_imports.is_some(), javascript.jsdoc.is_some());
             Ok(format!("{}\n(hosted, {sorts}, {jsdoc})\n", words.join(" ")))
         }
@@ -251,22 +251,32 @@ mod tests {
     }
 
     #[test]
-    fn a_host_formats_a_language_prettier_would_with_prettier_options() {
+    fn a_host_formats_a_language_prettier_would_with_the_files_resolved_config() {
         let dir = tempfile::tempdir().unwrap();
         let hosts = HostFormatters::default().with(Language::Svelte, Echo);
         let scopes = scopes(
             dir.path(),
-            r#"{ "semi": false, "svelte": { "sortOrder": "scripts-markup-styles-options" } }"#,
+            r#"{
+                "semi": false,
+                "svelte": { "sortOrder": "scripts-markup-styles-options" },
+                "sortTailwindcss": { "preserveDuplicates": true },
+                "overrides": [{ "files": ["B.svelte"], "options": { "printWidth": 60 } }]
+            }"#,
             hosts,
         );
         let path = dir.path().join("App.svelte");
-        let options = options(&scopes, &path).expect("the host serves `.svelte`");
-        assert_eq!(options["parser"], json!("svelte"));
-        assert_eq!(options["printWidth"], json!(100));
-        assert_eq!(options["semi"], json!(false));
-        assert_eq!(options["svelteSortOrder"], json!("scripts-markup-styles-options"));
-        assert_eq!(options["filepath"], json!(path.to_string_lossy()));
-        assert_eq!(options["sortsImports"], json!(false));
+        let echoed = options(&scopes, &path).expect("the host serves `.svelte`");
+        assert_eq!(echoed["config"]["semi"], json!(false));
+        assert_eq!(echoed["config"]["printWidth"], json!(null));
+        assert_eq!(echoed["config"]["svelte"]["sortOrder"], json!("scripts-markup-styles-options"));
+        assert_eq!(echoed["path"], json!(path));
+        assert_eq!(echoed["sortsImports"], json!(false));
+        let sorter = &echoed["sorterOptions"];
+        assert_eq!(sorter["filepath"], json!(path.to_string_lossy()));
+        assert_eq!(sorter["tailwindPreserveDuplicates"], json!(true));
+        assert_eq!(sorter["_useTailwindPlugin"], json!(1));
+        let overridden = options(&scopes, &dir.path().join("B.svelte")).unwrap();
+        assert_eq!(overridden["config"]["printWidth"], json!(60));
     }
 
     #[test]
@@ -274,8 +284,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let hosts = HostFormatters::default().with(Language::Svelte, Echo);
         let scopes = scopes(dir.path(), r#"{ "sortImports": {} }"#, hosts);
-        let options = options(&scopes, &dir.path().join("App.svelte")).unwrap();
-        assert_eq!(options["sortsImports"], json!(true));
+        let echoed = options(&scopes, &dir.path().join("App.svelte")).unwrap();
+        assert_eq!(echoed["sortsImports"], json!(true));
     }
 
     // A napi build formats Markdown with the JS side's services, which a unit test has not.

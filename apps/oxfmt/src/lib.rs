@@ -8,7 +8,7 @@ mod prettier_compat;
 
 pub use core::{
     Language,
-    host::{HostConfigLoader, HostFormatter, HostFormatters, HostTailwindSorter},
+    host::{HostConfigLoader, HostFormatter, HostFormatters, HostTailwindSorter, HostedFile},
     oxfmtrc,
 };
 #[cfg(feature = "napi")]

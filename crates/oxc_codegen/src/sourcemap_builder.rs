@@ -234,6 +234,7 @@ impl<'a> SourcemapBuilder<'a> {
 
     /// End the preceding source range before emitting generated code.
     pub fn add_unmapped_source_mapping(&mut self, output: &[u8]) {
+        self.flush_pending(output);
         if self.last_position.is_none() {
             return;
         }
@@ -963,6 +964,18 @@ mod test {
             assert_eq!((token.get_dst_line(), token.get_dst_col()), (line, column), "{output:?}");
             assert_eq!((token.get_src_line(), token.get_src_col()), (0, 4), "{output:?}");
         }
+    }
+
+    // A node start waiting for its token maps before a later token ends the range.
+    #[test]
+    fn an_unmapped_token_maps_the_pending_starts_before_it() {
+        let mut builder = SourcemapBuilder::new(Path::new("x.js"), "x = foo;");
+        builder.add_pending_start(b"x = ", 4);
+        builder.add_unmapped_source_mapping(b"x = foo ");
+        builder.flush_pending(b"x = foo else");
+        let tokens: Vec<_> =
+            builder.tokens.iter().map(|t| (t.get_dst_col(), t.get_source_id())).collect();
+        assert_eq!(tokens, [(4, Some(0)), (8, None)]);
     }
 
     #[test]

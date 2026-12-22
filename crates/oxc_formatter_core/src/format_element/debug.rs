@@ -158,6 +158,12 @@ where
                     LineMode::Soft => {
                         w!(f, [token("soft_line_break")]);
                     }
+                    LineMode::ExactSoftOrSpace => {
+                        w!(f, [token("exact_soft_line_break_or_space")]);
+                    }
+                    LineMode::ExactSoft => {
+                        w!(f, [token("exact_soft_line_break")]);
+                    }
                     LineMode::Hard => {
                         w!(f, [token("hard_line_break")]);
                     }

@@ -107,6 +107,10 @@ pub enum LineMode {
     SoftOrSpace,
     /// See [crate::builders::soft_line_break] for documentation.
     Soft,
+    /// See [crate::builders::exact_soft_line_break_or_space] for documentation.
+    ExactSoftOrSpace,
+    /// See [crate::builders::exact_soft_line_break] for documentation.
+    ExactSoft,
     /// See [crate::builders::hard_line_break] for documentation.
     Hard,
     /// See [crate::builders::Line::without_expand_parent] for documentation.
@@ -145,6 +149,25 @@ impl LineMode {
     /// [Self::Empty] or [Self::EmptyWithoutExpand]: prints like [crate::builders::empty_line].
     pub const fn is_empty_line(self) -> bool {
         matches!(self, LineMode::Empty | LineMode::EmptyWithoutExpand)
+    }
+
+    /// Prints nothing in a flat group: [Self::Soft] or [Self::ExactSoft].
+    pub const fn is_soft(self) -> bool {
+        matches!(self, LineMode::Soft | LineMode::ExactSoft)
+    }
+
+    /// Prints a space in a flat group: [Self::SoftOrSpace] or [Self::ExactSoftOrSpace].
+    pub const fn is_soft_or_space(self) -> bool {
+        matches!(self, LineMode::SoftOrSpace | LineMode::ExactSoftOrSpace)
+    }
+
+    /// The line breaks the line prints exempt from the printer's collapsing, where it breaks.
+    pub const fn exact_line_breaks(self) -> Option<std::num::NonZeroU32> {
+        match self {
+            LineMode::ExactLineBreaks(count) => Some(count),
+            LineMode::ExactSoft | LineMode::ExactSoftOrSpace => Some(std::num::NonZeroU32::MIN),
+            _ => None,
+        }
     }
 }
 

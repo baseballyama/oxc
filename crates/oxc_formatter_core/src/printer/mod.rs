@@ -150,7 +150,7 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
 
-                if let LineMode::ExactLineBreaks(count) = line_mode {
+                if let Some(count) = line_mode.exact_line_breaks() {
                     // Exactly `count` breaks, exempt from the collapsing and capping below (see `exact_line_breaks`).
                     // From mid-line the first break ends the current line;
                     // the rest (all of them from the start of a line) are blank lines, which carry no indention of their own.
@@ -506,7 +506,12 @@ impl<'a> Printer<'a> {
             match element {
                 FormatElement::Token { .. }
                 | FormatElement::Text { .. }
-                | FormatElement::Line(LineMode::SoftOrSpace | LineMode::Soft) => {
+                | FormatElement::Line(
+                    LineMode::SoftOrSpace
+                    | LineMode::Soft
+                    | LineMode::ExactSoftOrSpace
+                    | LineMode::ExactSoft,
+                ) => {
                     self.print_leaf(element, PrintMode::Flat);
                 }
                 FormatElement::Space => {
@@ -1018,12 +1023,12 @@ impl<'a> Printer<'a> {
                 }
                 self.print_text(Text::Text { text, width: *width });
             }
-            FormatElement::Line(LineMode::SoftOrSpace) if mode.is_flat() => {
+            FormatElement::Line(line) if mode.is_flat() && line.is_soft_or_space() => {
                 if self.state.line_has_content {
                     self.state.pending_space = true;
                 }
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => {}
+            FormatElement::Line(line) if mode.is_flat() && line.is_soft() => {}
             _ => return false,
         }
         true
@@ -1558,11 +1563,11 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::Text { text, width } => {
                 Some(self.fits_text(Text::Text { text, width: *width }))
             }
-            FormatElement::Line(LineMode::SoftOrSpace) if mode.is_flat() => {
+            FormatElement::Line(line) if mode.is_flat() && line.is_soft_or_space() => {
                 self.state.pending_line_space = true;
                 Some(Fits::Maybe)
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => Some(Fits::Maybe),
+            FormatElement::Line(line) if mode.is_flat() && line.is_soft() => Some(Fits::Maybe),
             _ => None,
         }
     }
@@ -1960,10 +1965,11 @@ mod tests {
         Printed, Printer, PrinterOptions, SimpleFormatContext, Tag, TagKind, best_fitting,
         builders::{
             align, block_indent, dedent, dedent_to_root, embedded_root, empty_line,
-            exact_line_breaks, group, hard_line_break, host_frame, host_part, if_group_breaks,
-            if_group_fits_on_line, indent, indent_if_group_breaks, line_suffix, literal_line_break,
-            mark_as_root, prefix_align, soft_block_indent, soft_line_break,
-            soft_line_break_or_space, space, space_align, text, token,
+            exact_line_breaks, exact_soft_line_break, exact_soft_line_break_or_space, group,
+            hard_line_break, host_frame, host_part, if_group_breaks, if_group_fits_on_line, indent,
+            indent_if_group_breaks, line_suffix, literal_line_break, mark_as_root, prefix_align,
+            soft_block_indent, soft_line_break, soft_line_break_or_space, space, space_align, text,
+            token,
         },
         format_args,
         format_element::{
@@ -2054,6 +2060,40 @@ mod tests {
             &format_args!(token("a"), hard_line_break(), exact_line_breaks(1), token("b")),
         );
         assert_eq!("a\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn a_broken_exact_soft_line_prints_from_the_start_of_a_line() {
+        let allocator = Allocator::default();
+        // Where `soft_line_break` prints nothing, its exact form leaves a blank line, as Prettier's softline does.
+        for line in [exact_soft_line_break(), exact_soft_line_break_or_space()] {
+            let formatted = format_simple(
+                &allocator,
+                &group(&format_args!(token("a"), literal_line_break(), line, token("b"))),
+            );
+            assert_eq!("a\n\nb", formatted.as_code());
+        }
+        let formatted = format_simple(
+            &allocator,
+            &group(&format_args!(token("a"), literal_line_break(), soft_line_break(), token("b"))),
+        );
+        assert_eq!("a\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn a_flat_exact_soft_line_prints_as_its_soft_line() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &group(&format_args!(
+                token("a"),
+                exact_soft_line_break(),
+                token("b"),
+                exact_soft_line_break_or_space(),
+                token("c")
+            )),
+        );
+        assert_eq!("ab c", formatted.as_code());
     }
 
     #[test]

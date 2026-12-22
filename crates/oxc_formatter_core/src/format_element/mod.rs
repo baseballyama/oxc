@@ -166,7 +166,8 @@ impl PrintMode {
 pub struct Interned<'a>(ThinSlice<'a, FormatElement<'a>>);
 
 impl<'a> Interned<'a> {
-    pub(crate) fn new(content: ArenaVec<'a, FormatElement<'a>>) -> Self {
+    /// Interns `content` in place, so a host can place IR it built once without copying it.
+    pub fn new(content: ArenaVec<'a, FormatElement<'a>>) -> Self {
         Self(ThinSlice::new(content.into_arena_slice()))
     }
 }

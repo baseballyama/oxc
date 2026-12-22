@@ -161,8 +161,8 @@ impl<'ast> SoftLines<'ast> {
             // If there's a matching flat variant, that will still get kept.
             _ if self.is_in_expanded_conditional_content() => {}
 
-            FormatElement::Line(LineMode::Soft) => {}
-            FormatElement::Line(LineMode::SoftOrSpace) => {
+            FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) => {}
+            FormatElement::Line(LineMode::SoftOrSpace | LineMode::ExactSoftOrSpace) => {
                 out.push(FormatElement::Space);
             }
             FormatElement::Interned(interned) => {
@@ -199,7 +199,12 @@ fn clean_interned<'ast>(
         // Find the first soft line break element, interned element, or conditional expanded
         // content that must be changed.
         let result = interned.iter().enumerate().find_map(|(index, element)| match element {
-            FormatElement::Line(LineMode::Soft | LineMode::SoftOrSpace)
+            FormatElement::Line(
+                LineMode::Soft
+                | LineMode::SoftOrSpace
+                | LineMode::ExactSoft
+                | LineMode::ExactSoftOrSpace,
+            )
             | FormatElement::Tag(Tag::StartConditionalContent(_) | Tag::EndConditionalContent)
             | FormatElement::BestFitting(_) => {
                 let cleaned = ArenaVec::from_iter_in(interned[..index].iter().cloned(), &allocator);
@@ -273,8 +278,8 @@ fn push_cleaned_element<'ast>(
             .last()
             .is_some_and(|condition| condition.mode == PrintMode::Expanded) => {}
 
-        FormatElement::Line(LineMode::Soft) => {}
-        FormatElement::Line(LineMode::SoftOrSpace) => {
+        FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) => {}
+        FormatElement::Line(LineMode::SoftOrSpace | LineMode::ExactSoftOrSpace) => {
             cleaned.push(FormatElement::Space);
         }
 

@@ -459,8 +459,8 @@ impl<'a> Analyzer<'a> {
                 }
                 FormatElement::Space => flat.space(),
                 FormatElement::Line(mode) => match mode {
-                    LineMode::Soft => {}
-                    LineMode::SoftOrSpace => flat.line(),
+                    LineMode::Soft | LineMode::ExactSoft => {}
+                    LineMode::SoftOrSpace | LineMode::ExactSoftOrSpace => flat.line(),
                     _ => {
                         if mode.propagates_expand() {
                             return Walk::Expands;

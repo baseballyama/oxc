@@ -256,6 +256,14 @@ fn convert_elements(
                         }
                         // else: `printer.line` stays as-is — the output is still at a line start
                     }
+                    LineMode::ExactSoftOrSpace | LineMode::ExactSoft => {
+                        if *mode == LineMode::ExactSoftOrSpace {
+                            printer.pending_space = false;
+                        }
+                        // Prettier's printer never collapses a line, which is all the exact modes ask for.
+                        push_line(current_children_mut(&mut stack)?, *mode);
+                        printer.line = LineState::Content;
+                    }
                     LineMode::Hard
                     | LineMode::HardWithoutExpand
                     | LineMode::Empty
@@ -546,10 +554,10 @@ fn push_text(children: &mut Vec<Value>, text: &str, expands: bool, has_root_dede
 
 fn push_line(children: &mut Vec<Value>, mode: LineMode) {
     match mode {
-        LineMode::SoftOrSpace => {
+        LineMode::SoftOrSpace | LineMode::ExactSoftOrSpace => {
             children.push(json!({"type": "line"}));
         }
-        LineMode::Soft => {
+        LineMode::Soft | LineMode::ExactSoft => {
             children.push(json!({"type": "line", "soft": true}));
         }
         LineMode::Hard => {

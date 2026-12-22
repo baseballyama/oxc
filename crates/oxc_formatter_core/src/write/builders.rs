@@ -63,6 +63,22 @@ pub const fn soft_line_break_or_space() -> Line {
     Line::new(LineMode::SoftOrSpace)
 }
 
+/// A [soft_line_break] whose break, where its group breaks, is exempt from the printer's newline
+/// collapsing as one of [exact_line_breaks] is: it prints a blank line from the start of a line.
+///
+/// For a document built as Prettier builds it, whose printer never merges line breaks.
+#[inline]
+pub const fn exact_soft_line_break() -> Line {
+    Line::new(LineMode::ExactSoft)
+}
+
+/// A [soft_line_break_or_space] whose break is exempt from the collapsing, as
+/// [exact_soft_line_break]'s is.
+#[inline]
+pub const fn exact_soft_line_break_or_space() -> Line {
+    Line::new(LineMode::ExactSoftOrSpace)
+}
+
 /// Exactly `count` line breaks (`count >= 1`), exempt from the printer's newline collapsing.
 ///
 /// For blank runs inside verbatim values (block scalars, block strings),

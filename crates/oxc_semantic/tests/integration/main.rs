@@ -6,6 +6,7 @@ pub mod enum_values;
 pub mod labels;
 pub mod modules;
 pub mod node_ids;
+pub mod references;
 pub mod scopes;
 pub mod symbols;
 pub mod util;

@@ -29,7 +29,7 @@ use oxc_syntax::{
 };
 
 use crate::{
-    Semantic,
+    IsGlobalReference, Semantic,
     binder::{Binder, ModuleInstanceState},
     checker::{self, is_function_decl_part_of_if_statement},
     class::ClassTableBuilder,
@@ -126,6 +126,15 @@ pub struct SemanticBuilder<'a> {
     /// See: [`crate::checker::check`]
     check_syntax_error: bool,
 
+    /// Should identifier references be recorded and resolved?
+    ///
+    /// See: [`SemanticBuilder::with_references`]
+    build_references: bool,
+
+    /// The flags of the identifier reference being visited, which the checker reads when it
+    /// leaves the reference, whether or not references are recorded.
+    pub(crate) identifier_reference_flags: ReferenceFlags,
+
     #[cfg(feature = "cfg")]
     pub(crate) cfg: Option<ControlFlowGraphBuilder<'a>>,
     #[cfg(not(feature = "cfg"))]
@@ -182,6 +191,8 @@ impl<'a> SemanticBuilder<'a> {
             excess_capacity: 0.0,
             enum_eval: false,
             check_syntax_error: false,
+            build_references: true,
+            identifier_reference_flags: ReferenceFlags::empty(),
             #[cfg(feature = "cfg")]
             cfg: None,
             #[cfg(not(feature = "cfg"))]
@@ -237,6 +248,18 @@ impl<'a> SemanticBuilder<'a> {
     #[must_use]
     pub fn with_check_syntax_error(mut self, yes: bool) -> Self {
         self.check_syntax_error = yes;
+        self
+    }
+
+    /// Enable or disable recording identifier references.
+    ///
+    /// Enabled by default. Without them, [`Scoping`] holds no references, no
+    /// [`IdentifierReference::reference_id`] is set, and no symbol has a resolved
+    /// reference, which is cheaper for a caller that reads only the scopes, the symbols and
+    /// the syntax errors: [`SemanticBuilder::with_check_syntax_error`] reports the same errors.
+    #[must_use]
+    pub fn with_references(mut self, yes: bool) -> Self {
+        self.build_references = yes;
         self
     }
 
@@ -409,24 +432,17 @@ impl<'a> SemanticBuilder<'a> {
             (stats_with_excess, Some(stats))
         };
         self.node_store.prepare(stats.nodes as usize, &program.comments);
+        let references = if self.build_references { stats.references as usize } else { 0 };
         // `self.scoping` is still empty at this point. Replace it with one which has capacity for
         // everything we're about to add, including an arena of appropriate size.
         self.scoping = if let Some(allocator) = self.scoping_allocator.take() {
             let mut scoping = Scoping::with_allocator(allocator);
-            scoping.reserve(
-                stats.symbols as usize,
-                stats.references as usize,
-                stats.scopes as usize,
-            );
+            scoping.reserve(stats.symbols as usize, references, stats.scopes as usize);
             scoping
         } else {
-            Scoping::with_capacity(
-                stats.symbols as usize,
-                stats.references as usize,
-                stats.scopes as usize,
-            )
+            Scoping::with_capacity(stats.symbols as usize, references, stats.scopes as usize)
         };
-        self.unresolved_references.reserve_exact(stats.references as usize);
+        self.unresolved_references.reserve_exact(references);
 
         self.class_table_builder.enabled |= self.check_syntax_error;
 
@@ -447,7 +463,9 @@ impl<'a> SemanticBuilder<'a> {
                 self.scoping.symbols_len() as u32,
                 self.scoping.references.len() as u32,
             );
-            stats.assert_accurate(actual_stats);
+            // The count holds every reference, which only a build that records them has.
+            let references = if self.build_references { stats.references } else { 0 };
+            Stats { references, ..stats }.assert_accurate(actual_stats);
         }
 
         // Root unresolved references are already populated by `resolve_all_references()`
@@ -599,6 +617,16 @@ impl<'a> SemanticBuilder<'a> {
     #[inline]
     pub(crate) fn strict_mode(&self) -> bool {
         self.current_scope_flags().is_strict_mode()
+    }
+
+    /// Does `ident`, a reference in the program's root scope, read a name the program does not
+    /// declare? Without references, the root scope's bindings answer, as resolving it would.
+    pub(crate) fn is_global_reference(&self, ident: &IdentifierReference<'_>) -> bool {
+        if self.build_references {
+            ident.is_global_reference(&self.scoping)
+        } else {
+            self.scoping.get_binding(self.scoping.root_scope_id(), ident.name).is_none()
+        }
     }
 
     /// Declares a `Symbol` for the node, adds it to symbol table, and binds it to the scope.
@@ -3197,6 +3225,10 @@ impl<'a> SemanticBuilder<'a> {
     #[inline]
     fn reference_identifier(&mut self, ident: &IdentifierReference<'a>) {
         let flags = self.resolve_reference_usages();
+        self.identifier_reference_flags = flags;
+        if !self.build_references {
+            return;
+        }
         let reference = Reference::new(ident.node_id.get(), self.current_scope_id, flags);
         let reference_id = self.declare_reference(ident.name, reference);
         ident.reference_id.set(Some(reference_id));

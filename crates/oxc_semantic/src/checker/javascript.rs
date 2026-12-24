@@ -13,10 +13,7 @@ use oxc_syntax::{
     symbol::SymbolFlags,
 };
 
-use crate::{
-    IsGlobalReference, builder::SemanticBuilder, class::Element, diagnostics,
-    scoping::Redeclaration,
-};
+use crate::{builder::SemanticBuilder, class::Element, diagnostics, scoping::Redeclaration};
 
 /// Threshold for edit distance when suggesting similar names
 const SUGGESTION_THRESHOLD: usize = 2;
@@ -33,7 +30,7 @@ pub fn check_unresolved_exports(program: &Program<'_>, ctx: &SemanticBuilder<'_>
         if let Statement::ExportNamedDeclaration(decl) = stmt {
             for specifier in &decl.specifiers {
                 if let ModuleExportName::IdentifierReference(ident) = &specifier.local
-                    && ident.is_global_reference(&ctx.scoping)
+                    && ctx.is_global_reference(ident)
                 {
                     let names = available_names.get_or_insert_with(|| {
                         let root_scope_id = ctx.scoping.root_scope_id();
@@ -325,7 +322,7 @@ pub fn check_identifier_reference(ident: &IdentifierReference, ctx: &SemanticBui
         && ctx.strict_mode()
         // Reference flags distinguish assignment targets (including for-in/of) from
         // reads in computed keys and default initializers within the same pattern.
-        && ctx.scoping.get_reference(ident.reference_id.get().unwrap()).flags().is_write()
+        && ctx.identifier_reference_flags.is_write()
     {
         return ctx.error(diagnostics::unexpected_identifier_assign(
             &ident.name,

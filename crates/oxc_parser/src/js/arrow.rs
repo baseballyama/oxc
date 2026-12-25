@@ -553,6 +553,52 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         return_type
     }
 
+    /// A parameter list, or with `types` a type parameter list, read alone: the head of an
+    /// arrow function without a body, as svelte's `parse_parameters_at` gives a snippet's.
+    pub(crate) fn parse_arrow_head_part(&mut self, types: bool) -> Expression<'a> {
+        let start = self.cur_start();
+        let (type_parameters, params) = if types {
+            let Some(type_parameters) = self.parse_ts_type_parameters() else {
+                return self.unexpected();
+            };
+            let params = FormalParameters::boxed(
+                Span::empty(self.prev_token_end),
+                FormalParameterKind::ArrowFormalParameters,
+                ArenaVec::new_in(self),
+                None,
+                self,
+            );
+            (Some(type_parameters), params)
+        } else {
+            let (this_param, params) = self.parse_formal_parameters(
+                FunctionKind::Expression,
+                FormalParameterKind::ArrowFormalParameters,
+            );
+            if let Some(this_param) = this_param {
+                self.error(diagnostics::ts_arrow_function_this_parameter(this_param.span));
+                self.unassign_comments(this_param.span);
+            }
+            (None, params)
+        };
+        let span = self.end_span(start);
+        let body = FunctionBody::boxed(
+            Span::empty(span.end),
+            ArenaVec::new_in(self),
+            ArenaVec::new_in(self),
+            self,
+        );
+        let body = ArrowFunctionBody::FunctionBody(body);
+        Expression::new_arrow_function_expression(
+            span,
+            false,
+            type_parameters,
+            params,
+            None,
+            body,
+            self,
+        )
+    }
+
     pub(crate) fn parse_simple_arrow_function_expression(
         &mut self,
         start: u32,

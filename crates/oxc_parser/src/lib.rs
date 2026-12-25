@@ -342,6 +342,10 @@ enum Entry {
         whole: bool,
     },
     Statement,
+    /// A parameter list, or with `types` a type parameter list.
+    ArrowHead {
+        types: bool,
+    },
 }
 
 /// The node [`ParserImpl::parse_part`] read.
@@ -637,6 +641,57 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// If `start` is past the end of the source text or not on a character boundary.
     pub fn parse_expression_at(self, start: u32) -> Result<ExpressionReturn<'a>, PartError<'a>> {
         self.parse_part_from(start, Entry::Expression { whole: false })
+            .map(PartReturn::into_expression)
+    }
+
+    /// Parse the parameter list that starts with the `(` at byte offset `start` of the source
+    /// text, and stop after its `)`, as svelte reads a snippet's parameters with acorn.
+    ///
+    /// The list is returned as the head of an arrow function without a body, as acorn's
+    /// `parseFunctionParams` fills one: an [`Expression::ArrowFunctionExpression`] whose `params`
+    /// are the list, whose span is from the `(` to the `)`, and whose body is empty.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use oxc_allocator::Allocator;
+    /// use oxc_parser::Parser;
+    /// use oxc_span::SourceType;
+    ///
+    /// let src = "{#snippet row(a = ')')}";
+    /// let allocator = Allocator::new();
+    /// let ret =
+    ///     Parser::new(&allocator, src, SourceType::default()).parse_parameters_at(13).unwrap();
+    /// assert_eq!(ret.end, 22);
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Parser::parse_expression_at`].
+    ///
+    /// # Panics
+    /// If `start` is past the end of the source text or not on a character boundary.
+    pub fn parse_parameters_at(self, start: u32) -> Result<ExpressionReturn<'a>, PartError<'a>> {
+        self.parse_part_from(start, Entry::ArrowHead { types: false })
+            .map(PartReturn::into_expression)
+    }
+
+    /// Parse the TypeScript type parameter list that starts with the `<` at byte offset `start`
+    /// of the source text, and stop after its `>`, as svelte reads a snippet's.
+    ///
+    /// The list is returned as [`Parser::parse_parameters_at`] returns one, in the arrow
+    /// function's `type_parameters`, with no parameters.
+    ///
+    /// # Errors
+    /// As [`Parser::parse_expression_at`], and where the source type is not TypeScript or no
+    /// `<` is at `start`.
+    ///
+    /// # Panics
+    /// If `start` is past the end of the source text or not on a character boundary.
+    pub fn parse_type_parameters_at(
+        self,
+        start: u32,
+    ) -> Result<ExpressionReturn<'a>, PartError<'a>> {
+        self.parse_part_from(start, Entry::ArrowHead { types: true })
             .map(PartReturn::into_expression)
     }
 
@@ -1405,6 +1460,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         parser.token = parser.lexer.first_token_without_hashbang();
         let part = match entry {
             Entry::Expression { .. } => Part::Expression(parser.parse_expr()),
+            Entry::ArrowHead { types } => Part::Expression(parser.parse_arrow_head_part(types)),
             Entry::Statement => {
                 Part::Statement(parser.parse_statement_list_item(StatementContext::StatementList))
             }
@@ -1605,7 +1661,8 @@ mod test {
     use std::{alloc::Layout, ptr::NonNull};
 
     use oxc_ast::ast::{
-        CommentKind, Expression, Statement, TSNamespaceDeclarationBody, TSNamespaceDeclarationKind,
+        ArrowFunctionBody, CommentKind, Expression, Statement, TSNamespaceDeclarationBody,
+        TSNamespaceDeclarationKind,
     };
     use oxc_span::GetSpan;
 
@@ -1770,6 +1827,57 @@ mod test {
             assert_eq!(ret.end, span.end, "{source}");
             assert!(matches!(ret.statement, Statement::VariableDeclaration(_)), "{source}");
         }
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn parse_parameters_at_stops_after_the_closing_parenthesis() {
+        // The ends acorn's `parseFunctionParams` and `tsParseTypeParameters` give.
+        let cases = [
+            ("{#snippet row(a = ')')}", 13, false, SourceType::default(), 22),
+            ("{#snippet row(a /* ) */)}", 13, false, SourceType::default(), 24),
+            ("{#snippet row(a = /\\)/)}", 13, false, SourceType::default(), 23),
+            ("{#snippet row(a = `)`)}", 13, false, SourceType::default(), 22),
+            ("{#snippet row()}", 13, false, SourceType::default(), 15),
+            ("{#snippet row(cb: (x: ')') => void)}", 13, false, SourceType::ts(), 35),
+            ("{#snippet foo<T extends '>'>(x: T)}", 13, true, SourceType::ts(), 28),
+            ("{#snippet foo<const T, U = A<B>>()}", 13, true, SourceType::ts(), 32),
+        ];
+        for (source, start, types, source_type, end) in cases {
+            let allocator = Allocator::default();
+            let parser = Parser::new(&allocator, source, source_type);
+            let ret = if types {
+                parser.parse_type_parameters_at(start)
+            } else {
+                parser.parse_parameters_at(start)
+            }
+            .unwrap_or_else(|errors| panic!("{source}: {errors:?}"));
+            assert!(ret.diagnostics.is_empty(), "{source}");
+            assert_eq!((ret.expression.span().start, ret.end), (start, end), "{source}");
+            let Expression::ArrowFunctionExpression(arrow) = &ret.expression else {
+                panic!("{source}: not an arrow function");
+            };
+            assert_eq!(arrow.type_parameters.is_some(), types, "{source}");
+            let ArrowFunctionBody::FunctionBody(body) = &arrow.body else {
+                panic!("{source}: a body that is an expression");
+            };
+            assert!(body.statements.is_empty(), "{source}");
+        }
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn parse_parameters_at_reports_the_token_that_ends_the_list_early() {
+        let allocator = Allocator::default();
+        let source = "{#snippet children(hi{/snippet}";
+        let Err(error) =
+            Parser::new(&allocator, source, SourceType::default()).parse_parameters_at(18)
+        else {
+            panic!("{source}: read");
+        };
+        // acorn stops at the `{` at 21.
+        let first = error.diagnostics.iter().next().expect("an error");
+        assert_eq!(first.labels.first().map(oxc_span::LabeledSpan::offset), Some(21));
     }
 
     #[test]

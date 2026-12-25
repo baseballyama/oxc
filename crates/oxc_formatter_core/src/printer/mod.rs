@@ -4042,6 +4042,16 @@ Group 1 breaks"
         }
     }
 
+    /// DIVERGENCES.md#flat-adjacent-spaces-merge: Prettier prints `a  b`.
+    #[test]
+    fn two_flat_spaces_in_a_row_print_one() {
+        let allocator = Allocator::default();
+        let line = soft_line_break_or_space();
+        let result =
+            format_simple(&allocator, &group(&format_args!(token("a"), line, line, token("b"))));
+        assert_eq!(result.as_code(), "a b");
+    }
+
     /// Test-only `format_with` closure adapter.
     fn test_format_with<'a, T>(closure: T) -> TestFormatWith<T>
     where

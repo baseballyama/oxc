@@ -24,6 +24,27 @@ A fill measures the space of the line before its next item, and wraps that item 
 Prettier's `fits` charges a line's space only when a string follows it in the measured doc,
 so in a fill whose words sit in the separator slots (prettier-plugin-svelte's text) it lets the word after the line run past the width.
 
+## flat-adjacent-spaces-merge
+
+- Why: cost (the printer holds one pending space, not a count)
+- Pin: `src/printer/mod.rs` (its test two_flat_spaces_in_a_row_print_one)
+
+```text
+/* input */
+group(["a", soft_line_or_space, soft_line_or_space, "b"])
+
+/* ours */
+a b
+
+/* prettier */
+a  b
+```
+
+A line printed flat as a space sets one pending space, and the next visible content prints it, so two such lines in a row print one space.
+Prettier prints a space for each line, so prettier-plugin-svelte's `{#if a}  {/if}` keeps both spaces.
+This is observed printer behavior, not a recorded design decision; the difference is layout-only and needs adjacent flat lines with nothing between them.
+Matching it would count the pending spaces, in the printer and in the measure of a group printed flat.
+
 ## line-start-line-collapse
 
 - Why: uniform-rule (a blank line comes only from `empty_line` and `exact_line_breaks`)

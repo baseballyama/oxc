@@ -297,7 +297,10 @@ impl Gen for ExpressionStatement<'_> {
         {
             // As a `Directive` prints: its escapes are part of what it means.
             match string.raw {
-                Some(raw) => p.print_str(raw.as_str()),
+                Some(raw) => {
+                    p.add_source_mapping(string.span);
+                    p.print_str(raw.as_str());
+                }
                 None => p.print_string_literal(string, /* allow_backtick */ false),
             }
         } else if !p.options.parentheses_as_written

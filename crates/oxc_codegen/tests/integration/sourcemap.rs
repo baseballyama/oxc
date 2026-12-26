@@ -1063,3 +1063,24 @@ fn nodes_only_maps_as_esrap() {
         );
     }
 }
+
+// A string statement printed bare as a moved directive maps its string, as any string does.
+#[test]
+fn a_directive_statement_maps_its_string() {
+    let allocator = Allocator::default();
+    let ret = Source::from_str("foo();\n'x';\n", SourceType::mjs(), &allocator).parse();
+    let is_directive: &dyn for<'x> Fn(&oxc_ast::ast::ExpressionStatement<'x>) -> bool = &|_| true;
+    let tokens: Vec<_> = Codegen::new()
+        .with_options(CodegenOptions { source_map_nodes_only: true, ..default_options() })
+        .with_directive_statements(is_directive)
+        .build(&ret.program)
+        .map
+        .expect("sourcemap should be generated")
+        .get_tokens()
+        .map(|token| Mapping {
+            dst: pos(token.get_dst_line(), token.get_dst_col()),
+            src: pos(token.get_src_line(), token.get_src_col()),
+        })
+        .collect();
+    assert!(has_mapping(&tokens, pos(1, 0), pos(1, 0)), "the directive maps at its string");
+}

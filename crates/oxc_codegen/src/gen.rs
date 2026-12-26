@@ -15,6 +15,7 @@ use crate::{
     binary_expr_visitor::{BinaryExpressionVisitor, Binaryish, BinaryishOperator},
     cjs_module_lexer,
     comment::AnnotationKind,
+    esrap,
 };
 
 /// Generate source code for an AST node.
@@ -323,6 +324,9 @@ impl Gen for ExpressionStatement<'_> {
                 p.print_string_literal(string, /* allow_backtick */ true);
                 p.print_ascii_byte(b')');
             }
+        } else if p.options.esrap_precedence && esrap::leads_with_curly_or_keyword(&self.expression)
+        {
+            p.wrap(true, |p| p.print_expression(&self.expression));
         } else {
             p.print_expression(&self.expression);
         }
@@ -1851,21 +1855,14 @@ impl GenExpr for PrivateFieldExpression<'_> {
 }
 
 /// Prints the object of a member expression, a callee, a tag or a superclass. Under
-/// `esrap_precedence` a literal, function, class or object expression prints in parentheses, as
-/// esrap ranks them below member and call expressions.
+/// `esrap_precedence` it prints in parentheses where esrap's table ranks it below calls.
 fn print_access_operand(
     p: &mut Codegen,
     operand: &Expression<'_>,
     precedence: Precedence,
     ctx: Context,
 ) {
-    let below_calls = match operand.without_parentheses() {
-        Expression::FunctionExpression(_)
-        | Expression::ClassExpression(_)
-        | Expression::ObjectExpression(_) => true,
-        operand => operand.is_literal(),
-    };
-    if p.options.esrap_precedence && below_calls {
+    if p.options.esrap_precedence && esrap::wraps_access_operand(operand) {
         p.wrap(true, |p| operand.print_expr(p, Precedence::Lowest, Context::empty()));
     } else {
         operand.print_expr(p, precedence, ctx);
@@ -2283,8 +2280,12 @@ impl GenExpr for ArrowFunctionExpression<'_> {
                 }
                 expression @ match_expression!(ArrowFunctionBody) => {
                     let expression = expression.to_expression();
-                    p.start_of_arrow_expr = p.code_len();
-                    expression.print_expr(p, Precedence::Comma, inner_ctx);
+                    if p.options.esrap_precedence && esrap::arrow_body_needs_wrap(expression) {
+                        p.wrap(true, |p| expression.print_expr(p, Precedence::Lowest, inner_ctx));
+                    } else {
+                        p.start_of_arrow_expr = p.code_len();
+                        expression.print_expr(p, Precedence::Comma, inner_ctx);
+                    }
                 }
             }
         });
@@ -2692,7 +2693,9 @@ impl GenExpr for SequenceExpression<'_> {
     }
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
-        p.wrap(precedence >= self.precedence(), |p| {
+        // esrap prints every sequence in parentheses.
+        let wrap = precedence >= self.precedence() || p.options.esrap_precedence;
+        p.wrap(wrap, |p| {
             p.print_expressions(&self.expressions, Precedence::Comma, ctx.and_forbid_call(false));
             let last = self.expressions.last().map(GetSpan::span);
             p.hook_list_end(last, Codegen::end_of(self.span), false);
@@ -3030,12 +3033,15 @@ impl Gen for Class<'_> {
                 p.print_soft_space();
                 p.print_space_before_identifier();
                 p.print_str("extends ");
-                print_access_operand(
-                    p,
-                    &heritage.expression,
-                    Precedence::Postfix,
-                    Context::empty(),
-                );
+                let expression = &heritage.expression;
+                // esrap ranks an optional chain with calls, so a superclass leaves it bare.
+                if p.options.esrap_precedence
+                    && matches!(expression.without_parentheses(), Expression::ChainExpression(_))
+                {
+                    expression.print_expr(p, Precedence::Lowest, Context::empty());
+                } else {
+                    print_access_operand(p, expression, Precedence::Postfix, Context::empty());
+                }
                 if let Some(super_type_parameters) = &heritage.type_arguments {
                     super_type_parameters.print(p, ctx);
                 }
@@ -3693,8 +3699,10 @@ impl Gen for Decorator<'_> {
         let wrap = match &self.expression {
             Expression::CallExpression(call) => !call.callee.is_decorator_member_expression(),
             expr => match expr.without_parentheses() {
-                Expression::FunctionExpression(f) if f.pife && f.is_expression() => false,
-                Expression::ArrowFunctionExpression(a) if a.pife => false,
+                Expression::FunctionExpression(f) if p.wraps_pife(f.pife) && f.is_expression() => {
+                    false
+                }
+                Expression::ArrowFunctionExpression(a) if p.wraps_pife(a.pife) => false,
                 _ => !expr.is_decorator_member_expression(),
             },
         };

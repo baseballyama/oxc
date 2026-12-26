@@ -27,6 +27,7 @@ mod cjs_module_lexer;
 mod comment;
 mod comment_hook;
 mod context;
+mod esrap;
 mod r#gen;
 mod operator;
 mod options;
@@ -907,10 +908,10 @@ impl<'a> Codegen<'a> {
     }
 
     /// Whether a function the source wrapped in parentheses (`pife`) prints them itself: not when
-    /// the tree's own parentheses print.
+    /// the tree's own parentheses print, nor when esrap's table decides every pair.
     #[inline]
     fn wraps_pife(&self, pife: bool) -> bool {
-        pife && !self.options.parentheses_as_written
+        pife && !self.options.parentheses_as_written && !self.options.esrap_precedence
     }
 
     #[inline]

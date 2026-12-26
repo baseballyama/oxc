@@ -63,11 +63,12 @@ pub struct CodegenOptions {
     /// Default is `false`.
     pub parentheses_as_written: bool,
 
-    /// Rank expressions as esrap's precedence table does where it differs from the grammar's: a
-    /// literal, function, class or object expression that is the object of a member expression, a
-    /// callee, a tag or a class's superclass prints in parentheses (`("a").length`,
-    /// `(function () {})()`, `({}).x`), and so does a unary or update expression that `await`
-    /// applies to (`await (-x)`).
+    /// Place parentheses as esrap does, by its precedence table and not by the source: an operand
+    /// of a member expression, a call, a tag or a superclass that the table ranks below calls
+    /// prints in parentheses (`("a").length`, `(function () {})()`, `({}).x`), as does a unary or
+    /// update expression that `await` applies to (`await (-x)`) and every sequence. A statement or
+    /// arrow body that would open with `{`, `function` or `class` prints all in parentheses. The
+    /// source's parentheses around a function (`pife`) do not print.
     ///
     /// Default is `false`.
     pub esrap_precedence: bool,

@@ -6,6 +6,7 @@ use std::{
 use itertools::Itertools;
 use oxc_resolver::{ResolveOptions, Resolver};
 use rustc_hash::{FxHashMap, FxHashSet};
+#[cfg(any(unix, windows, target_os = "wasi"))]
 use url::Url;
 
 use crate::{
@@ -639,8 +640,11 @@ impl ConfigStoreBuilder {
         }
 
         // Convert path to a `file://...` URL, as required by `import(...)` on JS side.
-        // Note: `unwrap()` here is infallible as `plugin_path` is an absolute path.
-        let plugin_url = String::from(Url::from_file_path(&plugin_path).unwrap());
+        let plugin_url =
+            file_url(&plugin_path).ok_or_else(|| ConfigBuilderError::PluginLoadFailed {
+                plugin_specifier: plugin_specifier.to_string(),
+                error: "This platform has no file paths".to_string(),
+            })?;
 
         let result = (external_linter.load_plugin)(
             plugin_url,
@@ -677,6 +681,18 @@ impl ConfigStoreBuilder {
 }
 
 /// Validate each entry of `ignorePatterns`; see [`oxc_config::validate_ignore_pattern`].
+/// The `file://` URL of `path`, an absolute path. `None` where `url` has no file paths, as in a
+/// browser.
+fn file_url(path: &Path) -> Option<String> {
+    #[cfg(any(unix, windows, target_os = "wasi"))]
+    return Url::from_file_path(path).ok().map(String::from);
+    #[cfg(not(any(unix, windows, target_os = "wasi")))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 fn validate_ignore_patterns(oxlintrc: &Oxlintrc) -> Result<(), ConfigBuilderError> {
     oxlintrc
         .ignore_patterns

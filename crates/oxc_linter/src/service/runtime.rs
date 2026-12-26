@@ -447,9 +447,8 @@ impl RuntimeFileSystem for OsFileSystem {
 
 impl Runtime {
     pub(super) fn new(linter: Linter, options: LintServiceOptions) -> Self {
-        // If global thread pool wasn't already initialized, do it now.
-        // This "locks" config for the thread pool, which ensures `rayon::current_num_threads()`
-        // cannot change from now on.
+        // This initializes the global thread pool if it wasn't already, which "locks" its config:
+        // `rayon::current_num_threads()` cannot change from now on.
         //
         // Initializing the thread pool without specifying `num_threads` produces a threadpool size
         // based on `std::thread::available_parallelism`. However, Rayon's docs state that:
@@ -461,12 +460,8 @@ impl Runtime {
         // When Rayon v2 is released and we upgrade to it, we'll need to revisit this and make sure
         // we still guarantee that thread count is locked.
         //
-        // If thread pool was already initialized, this won't do anything.
-        // `build_global` will return `Err` in that case, but we can ignore it.
-        // That just means the config (and so number of threads) is already locked.
-        // https://docs.rs/rayon/1.11.0/rayon/struct.ThreadPoolBuilder.html#method.build_global
-        let _ = rayon::ThreadPoolBuilder::new().build_global();
-
+        // Not `ThreadPoolBuilder::build_global`: where threads cannot start, as in a browser, it fails,
+        // and Rayon then has no pool at all. Left to itself, Rayon falls back to the current thread.
         let thread_count = rayon::current_num_threads();
 
         // Create allocator pools.

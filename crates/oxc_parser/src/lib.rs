@@ -1719,6 +1719,39 @@ mod test {
     }
 
     #[test]
+    fn errors_worded_as_tsc_words_them_carry_its_codes() {
+        let cases = [
+            ("class C { @d constructor() {} }", SourceType::ts(), "1206"),
+            ("({ static m() {} });", SourceType::ts(), "1042"),
+            ("function f(...a,) {}", SourceType::mjs(), "1013"),
+            ("let f = ()\n=> 1;", SourceType::mjs(), "1200"),
+            ("function f() { yield 1; }", SourceType::ts(), "1163"),
+            ("let [...a, b] = c;", SourceType::mjs(), "2462"),
+            ("function f(...a, b) {}", SourceType::mjs(), "1014"),
+            ("1 = 2;", SourceType::mjs(), "2364"),
+            ("@a?.b class C {}", SourceType::mjs(), "1497"),
+            ("class C { accessor 'constructor' = 1; }", SourceType::mjs(), "18006"),
+            ("a?.b`c`;", SourceType::mjs(), "1358"),
+            ("import(a, b, c);", SourceType::mjs(), "1450"),
+            ("let [...a = 1] = b;", SourceType::mjs(), "1186"),
+            ("function f(...a = 1) {}", SourceType::mjs(), "1048"),
+            ("@d export @e class C {}", SourceType::mjs(), "8038"),
+            ("class C { set a(...b) {} }", SourceType::mjs(), "1053"),
+        ];
+        let mut missing = Vec::new();
+        for (source, source_type, code) in cases {
+            let allocator = Allocator::default();
+            let ret = Source::from_str(source, source_type, &allocator).parse();
+            if !ret.diagnostics.iter().any(|d| d.code.number.as_deref() == Some(code)) {
+                let messages: Vec<_> =
+                    ret.diagnostics.iter().map(|d| d.message.to_string()).collect();
+                missing.push((source, code, messages));
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
+    #[test]
     fn a_declare_accessor_keeps_its_modifier_and_its_error() {
         let allocator = Allocator::default();
         let source = "class C { declare accessor a: number; accessor b = 1; }";

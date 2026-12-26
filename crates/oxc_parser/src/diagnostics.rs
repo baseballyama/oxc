@@ -235,6 +235,12 @@ parser_diagnostics! {
         ])
     };
 
+    rest_element_trailing_comma(span: Span) => {
+        ts_error("1013", "A rest parameter or binding pattern may not have a trailing comma.")
+            .with_label(span)
+            .with_help("Remove the trailing comma here")
+    };
+
     unexpected_trailing_comma(name: &'static str, span: Span) => {
         OxcDiagnostic::error(format!("{name} may not have a trailing comma."))
             .with_label(span)
@@ -324,7 +330,7 @@ parser_diagnostics! {
     };
 
     lineterminator_before_arrow(span: Span) => {
-        OxcDiagnostic::error("Line terminator not permitted before arrow")
+        ts_error("1200", "Line terminator not permitted before arrow")
             .with_label(span)
             .with_help("Remove the line break before here")
     };
@@ -425,7 +431,7 @@ parser_diagnostics! {
     };
 
     yield_expression(span: Span) => {
-        OxcDiagnostic::error("A 'yield' expression is only allowed in a generator body.")
+        ts_error("1163", "A 'yield' expression is only allowed in a generator body.")
             .with_label(span)
             .with_help("Either remove this `yield` or change the enclosing function to a generator function (`function*`)")
     };
@@ -490,11 +496,11 @@ parser_diagnostics! {
     };
 
     binding_rest_element_last(span: Span) => {
-        OxcDiagnostic::error("A rest element must be last in a destructuring pattern").with_label(span)
+        ts_error("2462", "A rest element must be last in a destructuring pattern").with_label(span)
     };
 
     rest_parameter_last(span: Span) => {
-        OxcDiagnostic::error("A rest parameter must be last in a parameter list").with_label(span)
+        ts_error("1014", "A rest parameter must be last in a parameter list").with_label(span)
     };
 
     spread_last_element(span: Span) => {
@@ -537,7 +543,8 @@ parser_diagnostics! {
     };
 
     invalid_lhs_assignment(span: Span) => {
-        OxcDiagnostic::error(
+        ts_error(
+            "2364",
             "The left-hand side of an assignment expression must be a variable or a property access.",
         )
         .with_label(span)
@@ -548,7 +555,7 @@ parser_diagnostics! {
     };
 
     decorator_expression_not_parenthesized(span: Span) => {
-        OxcDiagnostic::error("Expression must be enclosed in parentheses to be used as a decorator.")
+        ts_error("1497", "Expression must be enclosed in parentheses to be used as a decorator.")
             .with_label(span)
     };
 
@@ -608,7 +615,7 @@ parser_diagnostics! {
     };
 
     constructor_accessor(span: Span) => {
-        OxcDiagnostic::error("Classes may not have a field named 'constructor'").with_label(span)
+        ts_error("18006", "Classes may not have a field named 'constructor'").with_label(span)
     };
 
     optional_definite_property(optional_span: Span, definite_span: Span) => {
@@ -709,7 +716,7 @@ parser_diagnostics! {
     };
 
     optional_chain_tagged_template(span: Span) => {
-        OxcDiagnostic::error("Tagged template expressions are not permitted in an optional chain")
+        ts_error("1358", "Tagged template expressions are not permitted in an optional chain")
             .with_label(span)
     };
 
@@ -935,7 +942,7 @@ parser_diagnostics! {
     };
 
     import_arguments(span: Span) => {
-        OxcDiagnostic::error("Dynamic imports can only accept a module specifier and an optional set of attributes as arguments").with_label(span)
+        ts_error("1450", "Dynamic imports can only accept a module specifier and an optional set of attributes as arguments").with_label(span)
     };
 
     dynamic_import_argument_spread(span: Span) => {
@@ -947,11 +954,11 @@ parser_diagnostics! {
     };
 
     a_rest_element_cannot_have_an_initializer(span: Span) => {
-        OxcDiagnostic::error("A rest element cannot have an initializer.").with_label(span)
+        ts_error("1186", "A rest element cannot have an initializer.").with_label(span)
     };
 
     a_rest_parameter_cannot_have_an_initializer(span: Span) => {
-        OxcDiagnostic::error("A rest parameter cannot have an initializer.").with_label(span)
+        ts_error("1048", "A rest parameter cannot have an initializer.").with_label(span)
     };
 
     // TS(1473): An import declaration can only be used at the top level of a module.
@@ -979,7 +986,7 @@ parser_diagnostics! {
     };
 
     modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
-        OxcDiagnostic::error(format!("'{}' modifier cannot be used here.", modifier.kind))
+        ts_error("1042", format!("'{}' modifier cannot be used here.", modifier.kind))
             .with_label(modifier.span())
             .with_allowed_modifier_help(allowed)
     };
@@ -1249,11 +1256,11 @@ parser_diagnostics! {
     };
 
     decorators_in_export_and_class(span: Span) => {
-        OxcDiagnostic::error("Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.").with_label(span)
+        ts_error("8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.").with_label(span)
     };
 
     decorators_are_not_valid_here(span: Span) => {
-        OxcDiagnostic::error("Decorators are not valid here.").with_label(span)
+        ts_error("1206", "Decorators are not valid here.").with_label(span)
     };
 
     decorator_on_overload(span: Span) => {
@@ -1370,7 +1377,7 @@ parser_diagnostics! {
     };
 
     setter_with_rest_parameter(span: Span) => {
-        OxcDiagnostic::error("A 'set' accessor cannot have rest parameter.").with_label(span)
+        ts_error("1053", "A 'set' accessor cannot have rest parameter.").with_label(span)
     };
 
     setter_with_initializer(span: Span) => {
@@ -1539,15 +1546,6 @@ parser_diagnostics! {
         )
         .with_label(span)
     };
-}
-
-/// A rest parameter or binding pattern may not have a trailing comma.
-///
-/// Thin alias for [`unexpected_trailing_comma`] with a fixed subject; returns that diagnostic's
-/// variant directly rather than materializing and re-deferring.
-#[inline]
-pub fn rest_element_trailing_comma<'a>(span: Span) -> ParserDiagnostic<'a> {
-    unexpected_trailing_comma("A rest parameter or binding pattern", span)
 }
 
 impl From<OxcDiagnostic> for ParserDiagnostic<'_> {

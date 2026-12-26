@@ -3910,6 +3910,7 @@ impl<'new_alloc> CloneIn<'new_alloc> for AccessorProperty<'_> {
             r#static: CloneIn::clone_in_impl(&self.r#static, options, allocator),
             r#override: CloneIn::clone_in_impl(&self.r#override, options, allocator),
             definite: CloneIn::clone_in_impl(&self.definite, options, allocator),
+            declare: CloneIn::clone_in_impl(&self.declare, options, allocator),
             accessibility: CloneIn::clone_in_impl(&self.accessibility, options, allocator),
         }
     }
@@ -3925,6 +3926,7 @@ impl<'new_alloc> CloneIn<'new_alloc> for AccessorProperty<'_> {
             + CloneIn::clone_in_size(&self.r#static, options)
             + CloneIn::clone_in_size(&self.r#override, options)
             + CloneIn::clone_in_size(&self.definite, options)
+            + CloneIn::clone_in_size(&self.declare, options)
             + CloneIn::clone_in_size(&self.accessibility, options)
     }
 }

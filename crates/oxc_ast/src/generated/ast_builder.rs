@@ -15501,6 +15501,7 @@ impl<'a> ClassElement<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
+    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn new_accessor_property(
@@ -15513,6 +15514,7 @@ impl<'a> ClassElement<'a> {
         r#static: bool,
         r#override: bool,
         definite: bool,
+        declare: bool,
         accessibility: Option<TSAccessibility>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -15526,6 +15528,7 @@ impl<'a> ClassElement<'a> {
             r#static,
             r#override,
             definite,
+            declare,
             accessibility,
             builder.builder(),
         ))
@@ -16101,6 +16104,7 @@ impl<'a> AccessorProperty<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
+    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn new(
@@ -16113,6 +16117,7 @@ impl<'a> AccessorProperty<'a> {
         r#static: bool,
         r#override: bool,
         definite: bool,
+        declare: bool,
         accessibility: Option<TSAccessibility>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -16128,6 +16133,7 @@ impl<'a> AccessorProperty<'a> {
             r#static,
             r#override,
             definite,
+            declare,
             accessibility,
         }
     }
@@ -16147,6 +16153,7 @@ impl<'a> AccessorProperty<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
+    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn boxed(
@@ -16159,6 +16166,7 @@ impl<'a> AccessorProperty<'a> {
         r#static: bool,
         r#override: bool,
         definite: bool,
+        declare: bool,
         accessibility: Option<TSAccessibility>,
         builder: &impl GetAstBuilder<'a>,
     ) -> ArenaBox<'a, Self> {
@@ -16174,6 +16182,7 @@ impl<'a> AccessorProperty<'a> {
                 r#static,
                 r#override,
                 definite,
+                declare,
                 accessibility,
                 builder,
             ),

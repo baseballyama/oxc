@@ -1705,7 +1705,7 @@ impl ESTree for AccessorProperty<'_> {
         state.serialize_ts_field("override", &self.r#override);
         state.serialize_ts_field("definite", &self.definite);
         state.serialize_ts_field("accessibility", &self.accessibility);
-        state.serialize_ts_field("declare", &crate::serialize::basic::TsFalse(self));
+        state.serialize_ts_field("declare", &self.declare);
         state.serialize_ts_field("optional", &crate::serialize::basic::TsFalse(self));
         state.serialize_ts_field("readonly", &crate::serialize::basic::TsFalse(self));
         state.serialize_span(self.span);

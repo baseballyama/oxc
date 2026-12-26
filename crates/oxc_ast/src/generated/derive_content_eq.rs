@@ -1387,6 +1387,7 @@ impl ContentEq for AccessorProperty<'_> {
             && ContentEq::content_eq(&self.r#static, &other.r#static)
             && ContentEq::content_eq(&self.r#override, &other.r#override)
             && ContentEq::content_eq(&self.definite, &other.definite)
+            && ContentEq::content_eq(&self.declare, &other.declare)
             && ContentEq::content_eq(&self.accessibility, &other.accessibility)
     }
 }

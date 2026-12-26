@@ -842,7 +842,7 @@ export interface AccessorProperty extends Span {
   override?: boolean;
   definite?: boolean;
   accessibility?: TSAccessibility | null;
-  declare?: false;
+  declare?: boolean;
   optional?: false;
   readonly?: false;
   parent: Node;

@@ -5690,9 +5690,14 @@ export class AccessorProperty {
     return constructBool(internal.pos + 15, internal.ast);
   }
 
+  get declare() {
+    const internal = this.#internal;
+    return constructBool(internal.pos + 80, internal.ast);
+  }
+
   get accessibility() {
     const internal = this.#internal;
-    return constructOptionTSAccessibility(internal.pos + 80, internal.ast);
+    return constructOptionTSAccessibility(internal.pos + 81, internal.ast);
   }
 
   get computed() {
@@ -5712,6 +5717,7 @@ export class AccessorProperty {
       static: this.static,
       override: this.override,
       definite: this.definite,
+      declare: this.declare,
       accessibility: this.accessibility,
       computed: this.computed,
     };

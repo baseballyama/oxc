@@ -10456,6 +10456,7 @@ pub(crate) const OFFSET_ACCESSOR_PROPERTY_STATIC: usize = offset_of!(AccessorPro
 pub(crate) const OFFSET_ACCESSOR_PROPERTY_OVERRIDE: usize =
     offset_of!(AccessorProperty, r#override);
 pub(crate) const OFFSET_ACCESSOR_PROPERTY_DEFINITE: usize = offset_of!(AccessorProperty, definite);
+pub(crate) const OFFSET_ACCESSOR_PROPERTY_DECLARE: usize = offset_of!(AccessorProperty, declare);
 pub(crate) const OFFSET_ACCESSOR_PROPERTY_ACCESSIBILITY: usize =
     offset_of!(AccessorProperty, accessibility);
 
@@ -10523,6 +10524,11 @@ impl<'a, 't> AccessorPropertyWithoutDecorators<'a, 't> {
     #[inline]
     pub fn definite(self) -> &'t bool {
         unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DEFINITE) as *const bool) }
+    }
+
+    #[inline]
+    pub fn declare(self) -> &'t bool {
+        unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DECLARE) as *const bool) }
     }
 
     #[inline]
@@ -10609,6 +10615,11 @@ impl<'a, 't> AccessorPropertyWithoutKey<'a, 't> {
     }
 
     #[inline]
+    pub fn declare(self) -> &'t bool {
+        unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DECLARE) as *const bool) }
+    }
+
+    #[inline]
     pub fn accessibility(self) -> &'t Option<TSAccessibility> {
         unsafe {
             &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_ACCESSIBILITY)
@@ -10691,6 +10702,11 @@ impl<'a, 't> AccessorPropertyWithoutTypeAnnotation<'a, 't> {
     }
 
     #[inline]
+    pub fn declare(self) -> &'t bool {
+        unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DECLARE) as *const bool) }
+    }
+
+    #[inline]
     pub fn accessibility(self) -> &'t Option<TSAccessibility> {
         unsafe {
             &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_ACCESSIBILITY)
@@ -10770,6 +10786,11 @@ impl<'a, 't> AccessorPropertyWithoutValue<'a, 't> {
     #[inline]
     pub fn definite(self) -> &'t bool {
         unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DEFINITE) as *const bool) }
+    }
+
+    #[inline]
+    pub fn declare(self) -> &'t bool {
+        unsafe { &*((self.0 as *const u8).add(OFFSET_ACCESSOR_PROPERTY_DECLARE) as *const bool) }
     }
 
     #[inline]

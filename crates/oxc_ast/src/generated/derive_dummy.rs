@@ -1532,6 +1532,7 @@ impl<'a> Dummy<'a> for AccessorProperty<'a> {
             r#static: Dummy::dummy(allocator),
             r#override: Dummy::dummy(allocator),
             definite: Dummy::dummy(allocator),
+            declare: Dummy::dummy(allocator),
             accessibility: Dummy::dummy(allocator),
         }
     }

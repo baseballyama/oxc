@@ -3519,6 +3519,9 @@ impl Gen for AccessorProperty<'_> {
     fn r#gen(&self, p: &mut Codegen, ctx: Context) {
         p.add_source_mapping(self.span);
         p.print_decorators(&self.decorators, ctx);
+        if self.declare {
+            p.print_class_modifier("declare");
+        }
         p.print_class_member_modifiers(
             self.accessibility,
             self.r#type.is_abstract(),

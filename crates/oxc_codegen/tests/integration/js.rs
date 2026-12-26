@@ -1656,9 +1656,9 @@ fn parentheses_as_written() {
 }
 
 #[test]
-fn literals_below_calls() {
+fn esrap_precedence() {
     let below = || CodegenOptions {
-        literals_below_calls: true,
+        esrap_precedence: true,
         numbers_as_written: true,
         ..CodegenOptions::default()
     };
@@ -1677,10 +1677,26 @@ fn literals_below_calls() {
             "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;",
             "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;\n",
         ),
+        ("x = new function() {}();", "x = new (function() {})();\n"),
+        ("x = !function() {}();", "x = !(function() {})();\n"),
+        ("x = function() {}.x;", "x = (function() {}).x;\n"),
+        ("x = function() {}`t`;", "x = (function() {})`t`;\n"),
+        ("x = class {}.x;", "x = (class {}).x;\n"),
+        ("x = new class {}();", "x = new (class {})();\n"),
+        ("x = {}.x;", "x = ({}).x;\n"),
+        ("x = class extends function() {} {};", "x = class extends (function() {}) {};\n"),
+        ("x = class extends {} {};", "x = class extends ({}) {};\n"),
+        ("x = typeof function() {};", "x = typeof function() {};\n"),
+        (
+            "async function f() {\n\tawait -x;\n\tawait x++;\n\tawait !x;\n\tawait await x;\n}\n",
+            "async function f() {\n\tawait (-x);\n\tawait (x++);\n\tawait (!x);\n\tawait await x;\n}\n",
+        ),
     ] {
         test_options(source, expected, below());
     }
     test("x = \"a\".length + 1 .x;", "x = \"a\".length + 1 .x;\n");
+    test("x = function() {}.x + {}.y;", "x = function() {}.x + {}.y;\n");
+    test("async function f() {\n\tawait -x;\n}\n", "async function f() {\n\tawait -x;\n}\n");
 }
 
 #[test]

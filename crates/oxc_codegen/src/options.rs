@@ -48,6 +48,13 @@ pub struct CodegenOptions {
     /// Default is `false`.
     pub numbers_as_written: bool,
 
+    /// Print a directive as it is written in the source, quotes included, as esrap and
+    /// TypeScript's emit do, instead of in the quote the printer prefers. A directive without
+    /// source text prints as before.
+    ///
+    /// Default is `false`.
+    pub directives_as_written: bool,
+
     /// Print each parenthesized expression the tree holds with its parentheses, as TypeScript's
     /// emit keeps them, instead of only those the precedence of its operands needs. The tree has
     /// them when it is parsed with `preserve_parens`. A string expression statement keeps its form,
@@ -114,6 +121,7 @@ impl Default for CodegenOptions {
             ascii_only: false,
             escape_script_close_tag: true,
             numbers_as_written: false,
+            directives_as_written: false,
             parentheses_as_written: false,
             literals_below_calls: false,
             space_before_template: false,
@@ -136,6 +144,7 @@ impl CodegenOptions {
             ascii_only: false,
             escape_script_close_tag: true,
             numbers_as_written: false,
+            directives_as_written: false,
             parentheses_as_written: false,
             literals_below_calls: false,
             space_before_template: false,

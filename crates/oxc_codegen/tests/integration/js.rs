@@ -1760,3 +1760,17 @@ fn numbers_as_written() {
         assert_eq!(print(value), printed, "{value}");
     }
 }
+
+#[test]
+fn directives_as_written() {
+    let written = || CodegenOptions { directives_as_written: true, ..CodegenOptions::default() };
+    for source in [
+        "'use strict';\n",
+        "\"use strict\";\n'a\\'b';\n",
+        "function f() {\n\t'x';\n\t\"y\";\n}\n",
+        "'\\u0041';\n",
+    ] {
+        test_options(source, source, written());
+    }
+    test("function f() {\n\t'x';\n}\n", "function f() {\n\t\"x\";\n}\n");
+}

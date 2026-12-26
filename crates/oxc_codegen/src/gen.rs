@@ -135,6 +135,14 @@ impl Gen for Directive<'_> {
         // A Use Strict Directive may not contain an EscapeSequence or LineContinuation.
         // So here should print original `directive` value, the `expression` value is escaped str.
         // See https://github.com/babel/babel/blob/v7.26.2/packages/babel-generator/src/generators/base.ts#L64
+        if p.options.directives_as_written
+            && let Some(raw) = self.expression.raw
+        {
+            p.print_directive_raw(raw.as_str());
+            p.print_ascii_byte(b';');
+            p.print_soft_newline();
+            return;
+        }
         let directive = self.directive.as_str();
 
         let mut bytes = directive.as_bytes().iter();

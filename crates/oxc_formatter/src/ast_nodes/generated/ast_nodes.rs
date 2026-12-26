@@ -5746,6 +5746,11 @@ impl<'parent, 'a> AstNode<'parent, 'a, AccessorProperty<'a>> {
     }
 
     #[inline]
+    pub fn declare(&self) -> bool {
+        self.inner.declare
+    }
+
+    #[inline]
     pub fn accessibility(&self) -> Option<TSAccessibility> {
         self.inner.accessibility
     }

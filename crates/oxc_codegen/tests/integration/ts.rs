@@ -87,6 +87,16 @@ fn accessor_modifier_combinations() {
 }
 
 #[test]
+fn a_declare_accessor_prints_its_modifier() {
+    let allocator = oxc_allocator::Allocator::default();
+    let source = "class C {\n\tdeclare accessor x: number;\n}\n";
+    let ret = oxc_parser::Source::from_str(source, SourceType::ts(), &allocator).parse();
+    // TS1243: TypeScript rejects `declare` on an accessor, and the tree keeps it.
+    assert_eq!(ret.diagnostics.len(), 1);
+    assert_eq!(oxc_codegen::Codegen::new().build(&ret.program).code, source);
+}
+
+#[test]
 fn cases() {
     test_same("({ foo(): string {} });\n");
     test_same("({ method(this: Foo): void {} });\n");

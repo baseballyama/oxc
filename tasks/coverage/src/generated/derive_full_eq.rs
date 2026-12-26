@@ -1726,6 +1726,7 @@ impl FullEq for AccessorProperty<'_> {
             && FullEq::full_eq(&self.r#static, &other.r#static)
             && FullEq::full_eq(&self.r#override, &other.r#override)
             && FullEq::full_eq(&self.definite, &other.definite)
+            && FullEq::full_eq(&self.declare, &other.declare)
             && FullEq::full_eq(&self.accessibility, &other.accessibility)
     }
 }

@@ -2553,7 +2553,6 @@ pub enum AccessorPropertyType {
 #[estree(
     add_fields(
         computed = PropertyKeyComputed,
-        declare = TsFalse,
         optional = TsFalse,
         readonly = TsFalse,
     ),
@@ -2586,6 +2585,10 @@ pub struct AccessorProperty<'a> {
     /// Property has a `!` after its key.
     #[ts]
     pub definite: bool,
+    /// Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
+    /// emit erases.
+    #[ts]
+    pub declare: bool,
     /// Accessibility modifier.
     ///
     /// Only ever [`Some`] for TypeScript files.

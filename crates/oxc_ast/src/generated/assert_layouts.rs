@@ -835,7 +835,7 @@ const _: () = {
     assert!(size_of::<AccessorPropertyType>() == 1);
     assert!(align_of::<AccessorPropertyType>() == 1);
 
-    // Padding: 7 bytes
+    // Padding: 6 bytes
     assert!(size_of::<AccessorProperty>() == 88);
     assert!(align_of::<AccessorProperty>() == 8);
     assert!(offset_of!(AccessorProperty, span) == 0);
@@ -848,7 +848,8 @@ const _: () = {
     assert!(offset_of!(AccessorProperty, key) == 40);
     assert!(offset_of!(AccessorProperty, type_annotation) == 56);
     assert!(offset_of!(AccessorProperty, value) == 64);
-    assert!(offset_of!(AccessorProperty, accessibility) == 80);
+    assert!(offset_of!(AccessorProperty, declare) == 80);
+    assert!(offset_of!(AccessorProperty, accessibility) == 81);
 
     // Padding: 3 bytes
     assert!(size_of::<ImportExpression>() == 48);
@@ -2686,7 +2687,7 @@ const _: () = if cfg!(target_family = "wasm") || align_of::<u64>() == 8 {
     assert!(size_of::<AccessorPropertyType>() == 1);
     assert!(align_of::<AccessorPropertyType>() == 1);
 
-    // Padding: 3 bytes
+    // Padding: 2 bytes
     assert!(size_of::<AccessorProperty>() == 56);
     assert!(align_of::<AccessorProperty>() == 4);
     assert!(offset_of!(AccessorProperty, span) == 0);
@@ -2699,7 +2700,8 @@ const _: () = if cfg!(target_family = "wasm") || align_of::<u64>() == 8 {
     assert!(offset_of!(AccessorProperty, key) == 32);
     assert!(offset_of!(AccessorProperty, type_annotation) == 40);
     assert!(offset_of!(AccessorProperty, value) == 44);
-    assert!(offset_of!(AccessorProperty, accessibility) == 52);
+    assert!(offset_of!(AccessorProperty, declare) == 52);
+    assert!(offset_of!(AccessorProperty, accessibility) == 53);
 
     // Padding: 3 bytes
     assert!(size_of::<ImportExpression>() == 32);

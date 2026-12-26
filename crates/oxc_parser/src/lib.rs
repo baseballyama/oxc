@@ -1680,6 +1680,22 @@ mod test {
     }
 
     #[test]
+    fn a_declare_accessor_keeps_its_modifier_and_its_error() {
+        let allocator = Allocator::default();
+        let source = "class C { declare accessor a: number; accessor b = 1; }";
+        let ret = Source::from_str(source, SourceType::ts(), &allocator).parse();
+        assert_eq!(ret.diagnostics.len(), 1, "{:?}", ret.diagnostics);
+        let Statement::ClassDeclaration(class) = &ret.program.body[0] else { unreachable!() };
+        let declares: Vec<bool> = (class.body.body.iter())
+            .map(|element| match element {
+                oxc_ast::ast::ClassElement::AccessorProperty(p) => p.declare,
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(declares, [true, false]);
+    }
+
+    #[test]
     #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
     fn parse_expression_at_stops_where_the_expression_ends() {
         let cases = [

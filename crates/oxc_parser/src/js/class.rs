@@ -505,6 +505,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers.contains(ModifierKind::Static),
             modifiers.contains(ModifierKind::Override),
             definite.is_some(),
+            modifiers.contains(ModifierKind::Declare),
             modifiers.accessibility(),
             self,
         )

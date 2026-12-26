@@ -723,6 +723,7 @@ impl<'a> IsolatedDeclarations<'a> {
                         property.r#static,
                         property.r#override,
                         false,
+                        property.declare,
                         Self::transform_accessibility(property.accessibility),
                         self,
                     );

@@ -1851,15 +1851,21 @@ impl GenExpr for PrivateFieldExpression<'_> {
 }
 
 /// Prints the object of a member expression, a callee, a tag or a superclass. Under
-/// `literals_below_calls` a literal prints in parentheses, as esrap ranks it below member and call
-/// expressions.
+/// `esrap_precedence` a literal, function, class or object expression prints in parentheses, as
+/// esrap ranks them below member and call expressions.
 fn print_access_operand(
     p: &mut Codegen,
     operand: &Expression<'_>,
     precedence: Precedence,
     ctx: Context,
 ) {
-    if p.options.literals_below_calls && operand.without_parentheses().is_literal() {
+    let below_calls = match operand.without_parentheses() {
+        Expression::FunctionExpression(_)
+        | Expression::ClassExpression(_)
+        | Expression::ObjectExpression(_) => true,
+        operand => operand.is_literal(),
+    };
+    if p.options.esrap_precedence && below_calls {
         p.wrap(true, |p| operand.print_expr(p, Precedence::Lowest, Context::empty()));
     } else {
         operand.print_expr(p, precedence, ctx);
@@ -2813,7 +2819,17 @@ impl GenExpr for AwaitExpression<'_> {
             p.add_source_mapping(self.span);
             p.print_str("await");
             p.print_soft_space();
-            self.argument.print_expr(p, Precedence::Exponentiation, ctx);
+            // esrap ranks a unary or update expression below `await`.
+            let below_await = p.options.esrap_precedence
+                && matches!(
+                    self.argument.without_parentheses(),
+                    Expression::UnaryExpression(_) | Expression::UpdateExpression(_)
+                );
+            if below_await {
+                p.wrap(true, |p| self.argument.print_expr(p, Precedence::Lowest, Context::empty()));
+            } else {
+                self.argument.print_expr(p, Precedence::Exponentiation, ctx);
+            }
         });
     }
 }

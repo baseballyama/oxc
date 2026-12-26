@@ -63,12 +63,14 @@ pub struct CodegenOptions {
     /// Default is `false`.
     pub parentheses_as_written: bool,
 
-    /// Print a literal that is the object of a member expression, a callee, a tag or a class's
-    /// superclass in parentheses, as esrap does, which ranks a literal below member and call
-    /// expressions (`("a").length`, `(1).x`).
+    /// Rank expressions as esrap's precedence table does where it differs from the grammar's: a
+    /// literal, function, class or object expression that is the object of a member expression, a
+    /// callee, a tag or a class's superclass prints in parentheses (`("a").length`,
+    /// `(function () {})()`, `({}).x`), and so does a unary or update expression that `await`
+    /// applies to (`await (-x)`).
     ///
     /// Default is `false`.
-    pub literals_below_calls: bool,
+    pub esrap_precedence: bool,
 
     /// Print a space between a tagged template's tag and its template, as TypeScript's emit does.
     ///
@@ -123,7 +125,7 @@ impl Default for CodegenOptions {
             numbers_as_written: false,
             directives_as_written: false,
             parentheses_as_written: false,
-            literals_below_calls: false,
+            esrap_precedence: false,
             space_before_template: false,
             source_map_nodes_only: false,
             comments: CommentOptions::default(),
@@ -146,7 +148,7 @@ impl CodegenOptions {
             numbers_as_written: false,
             directives_as_written: false,
             parentheses_as_written: false,
-            literals_below_calls: false,
+            esrap_precedence: false,
             space_before_template: false,
             source_map_nodes_only: false,
             comments: CommentOptions::disabled(),

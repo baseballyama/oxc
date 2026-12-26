@@ -295,7 +295,11 @@ impl Gen for ExpressionStatement<'_> {
         if let Expression::StringLiteral(string) = self.expression.without_parentheses()
             && p.is_directive(self)
         {
-            p.print_string_literal(string, /* allow_backtick */ false);
+            // As a `Directive` prints: its escapes are part of what it means.
+            match string.raw {
+                Some(raw) => p.print_str(raw.as_str()),
+                None => p.print_string_literal(string, /* allow_backtick */ false),
+            }
         } else if !p.options.parentheses_as_written
             && let Expression::StringLiteral(string) = self.expression.without_parentheses()
         {

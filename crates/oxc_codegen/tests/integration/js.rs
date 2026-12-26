@@ -1691,7 +1691,7 @@ fn space_before_template() {
 #[test]
 fn directive_statements() {
     let allocator = Allocator::default();
-    let source = "foo();\n(\"x\");\n(\"y\");\nfunction f() {\n\t(\"x\");\n}\n";
+    let source = "foo();\n(\"x\");\n(\"y\");\nfunction f() {\n\t('\\x78');\n}\n";
     let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
     let is_directive: &dyn for<'x> Fn(&ExpressionStatement<'x>) -> bool = &|s| {
         let Expression::StringLiteral(string) = s.expression.without_parentheses() else {
@@ -1708,9 +1708,9 @@ fn directive_statements() {
     };
     assert_eq!(
         print(CodegenOptions::default()),
-        "foo();\n\"x\";\n(\"y\");\nfunction f() {\n\t\"x\";\n}\n"
+        "foo();\n\"x\";\n(\"y\");\nfunction f() {\n\t'\\x78';\n}\n"
     );
-    assert_eq!(print(CodegenOptions::minify()), "foo();\"x\";`y`;function f(){\"x\"}");
+    assert_eq!(print(CodegenOptions::minify()), "foo();\"x\";`y`;function f(){'\\x78'}");
 }
 
 #[test]

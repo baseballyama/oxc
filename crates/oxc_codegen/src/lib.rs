@@ -189,6 +189,9 @@ pub struct Codegen<'a> {
     /// Statements that print as other statements, see [`Codegen::with_statement_expansion`].
     statement_expansion: Option<StatementExpansion<'a>>,
 
+    /// String statements that were directives, see [`Codegen::with_directive_statements`].
+    directive_statements: Option<DirectiveStatements<'a>>,
+
     /// The host that places comments, see [`Codegen::with_comment_hook`].
     pub(crate) comment_hook: Option<Box<dyn CommentHook + 'a>>,
     /// Where the hook's next comment starts, as it last said; `None` without a hook.
@@ -208,6 +211,9 @@ pub struct Codegen<'a> {
 /// statement does, which keeps [`Codegen`] covariant.
 pub type StatementExpansion<'a> =
     &'a (dyn for<'s, 'x> Fn(&'s Statement<'x>) -> Option<Expansion<'s>> + 'a);
+
+/// Given a string expression statement, whether it was a directive where the host read it.
+pub type DirectiveStatements<'a> = &'a (dyn for<'x> Fn(&ExpressionStatement<'x>) -> bool + 'a);
 
 /// What [`Codegen::with_statement_expansion`] prints in place of a statement.
 #[derive(Clone, Copy)]
@@ -290,6 +296,7 @@ impl<'a> Codegen<'a> {
             #[cfg(feature = "sourcemap")]
             sourcemap_builder: None,
             statement_expansion: None,
+            directive_statements: None,
             comment_hook: None,
             hook_pending: None,
             hook_next: None,
@@ -353,6 +360,15 @@ impl<'a> Codegen<'a> {
     #[must_use]
     pub fn with_statement_expansion(mut self, expand: StatementExpansion<'a>) -> Self {
         self.statement_expansion = Some(expand);
+        self
+    }
+
+    /// Prints a string expression statement that `is_directive` accepts bare, as esrap prints a
+    /// statement it read as a directive wherever it moved. Any other string statement prints in
+    /// parentheses, so that it does not read as a directive.
+    #[must_use]
+    pub fn with_directive_statements(mut self, is_directive: DirectiveStatements<'a>) -> Self {
+        self.directive_statements = Some(is_directive);
         self
     }
 
@@ -1086,6 +1102,11 @@ impl<'a> Codegen<'a> {
             self.hook_until(stmts.last().map(GetSpan::span).or(before), Self::end_of(owner), true);
         }
         self.print_orphan_comments_before(scope_end);
+    }
+
+    /// Whether [`Codegen::with_directive_statements`] says `stmt` was a directive.
+    pub(crate) fn is_directive(&self, stmt: &ExpressionStatement<'_>) -> bool {
+        self.directive_statements.is_some_and(|is_directive| is_directive(stmt))
     }
 
     /// What [`Codegen::with_statement_expansion`] prints in place of `stmt`.

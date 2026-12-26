@@ -50,7 +50,8 @@ pub struct CodegenOptions {
 
     /// Print each parenthesized expression the tree holds with its parentheses, as TypeScript's
     /// emit keeps them, instead of only those the precedence of its operands needs. The tree has
-    /// them when it is parsed with `preserve_parens`.
+    /// them when it is parsed with `preserve_parens`. A string expression statement keeps its form,
+    /// bare or in parentheses.
     ///
     /// Default is `false`.
     pub parentheses_as_written: bool,

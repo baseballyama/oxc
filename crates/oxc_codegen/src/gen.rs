@@ -292,9 +292,15 @@ impl Gen for ExpressionStatement<'_> {
             p.add_source_mapping(self.span);
         }
         p.start_of_stmt = p.code_len();
-        // A statement list's directives are `Directive`s, so a string here is none, and printed
-        // bare it would read as one wherever it opens the list or follows another string.
-        if let Expression::StringLiteral(string) = self.expression.without_parentheses() {
+        if let Expression::StringLiteral(string) = self.expression.without_parentheses()
+            && p.is_directive(self)
+        {
+            p.print_string_literal(string, /* allow_backtick */ false);
+        } else if !p.options.parentheses_as_written
+            && let Expression::StringLiteral(string) = self.expression.without_parentheses()
+        {
+            // A statement list's directives are `Directive`s, so a string here is none, and printed
+            // bare it would read as one wherever it opens the list or follows another string.
             if p.options.minify {
                 p.print_string_literal_as_template(string);
             } else {

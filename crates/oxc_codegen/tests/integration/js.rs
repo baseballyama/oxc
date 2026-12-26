@@ -1647,6 +1647,8 @@ fn parentheses_as_written() {
         "x = () => ({});\n",
         "x = `${(a)}`;\n",
         "f((a), (b));\n",
+        "(\"x\");\n",
+        "foo();\n\"x\";\n",
     ] {
         test_options(source, source, written());
     }
@@ -1684,6 +1686,31 @@ fn space_before_template() {
     test_options("x = a`t`;", "x = a `t`;\n", spaced());
     test_options("x = a.b<T>`t${c}`;", "x = a.b<T> `t${c}`;\n", spaced());
     test("x = a`t`;", "x = a`t`;\n");
+}
+
+#[test]
+fn directive_statements() {
+    let allocator = Allocator::default();
+    let source = "foo();\n(\"x\");\n(\"y\");\nfunction f() {\n\t(\"x\");\n}\n";
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
+    let is_directive: &dyn for<'x> Fn(&ExpressionStatement<'x>) -> bool = &|s| {
+        let Expression::StringLiteral(string) = s.expression.without_parentheses() else {
+            return false;
+        };
+        string.value.as_str() == Some("x")
+    };
+    let print = |options: CodegenOptions| {
+        Codegen::new()
+            .with_options(options)
+            .with_directive_statements(is_directive)
+            .build(&parsed.program)
+            .code
+    };
+    assert_eq!(
+        print(CodegenOptions::default()),
+        "foo();\n\"x\";\n(\"y\");\nfunction f() {\n\t\"x\";\n}\n"
+    );
+    assert_eq!(print(CodegenOptions::minify()), "foo();\"x\";`y`;function f(){\"x\"}");
 }
 
 #[test]

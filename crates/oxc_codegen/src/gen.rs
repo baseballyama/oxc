@@ -2737,6 +2737,9 @@ impl GenExpr for TaggedTemplateExpression<'_> {
         if let Some(type_parameters) = &self.type_arguments {
             type_parameters.print(p, ctx);
         }
+        if p.options.space_before_template {
+            p.print_hard_space();
+        }
         self.quasi.print(p, ctx | Context::TAGGED_TEMPLATE);
     }
 }

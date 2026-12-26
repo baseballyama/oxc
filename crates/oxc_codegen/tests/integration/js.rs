@@ -1679,6 +1679,14 @@ fn literals_below_calls() {
 }
 
 #[test]
+fn space_before_template() {
+    let spaced = || CodegenOptions { space_before_template: true, ..CodegenOptions::default() };
+    test_options("x = a`t`;", "x = a `t`;\n", spaced());
+    test_options("x = a.b<T>`t${c}`;", "x = a.b<T> `t${c}`;\n", spaced());
+    test("x = a`t`;", "x = a`t`;\n");
+}
+
+#[test]
 fn numbers_as_written() {
     let written = || CodegenOptions { numbers_as_written: true, ..CodegenOptions::default() };
     for source in [

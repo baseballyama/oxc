@@ -62,6 +62,11 @@ pub struct CodegenOptions {
     /// Default is `false`.
     pub literals_below_calls: bool,
 
+    /// Print a space between a tagged template's tag and its template, as TypeScript's emit does.
+    ///
+    /// Default is `false`.
+    pub space_before_template: bool,
+
     /// Map the source the way esrap does: only where a printed node starts or ends. A line no
     /// mapping reaches stays uncovered, a generated `if` maps its test, the `}` of a generated
     /// block maps where the last statement in it ends, and an expression maps its start at the
@@ -110,6 +115,7 @@ impl Default for CodegenOptions {
             numbers_as_written: false,
             parentheses_as_written: false,
             literals_below_calls: false,
+            space_before_template: false,
             source_map_nodes_only: false,
             comments: CommentOptions::default(),
             source_map_path: None,
@@ -131,6 +137,7 @@ impl CodegenOptions {
             numbers_as_written: false,
             parentheses_as_written: false,
             literals_below_calls: false,
+            space_before_template: false,
             source_map_nodes_only: false,
             comments: CommentOptions::disabled(),
             source_map_path: None,

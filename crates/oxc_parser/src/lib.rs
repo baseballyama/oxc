@@ -2127,7 +2127,7 @@ mod test {
         let allocator = Allocator::default();
         let source = "{x as \\u00}";
         let ret = Parser::new(&allocator, source, SourceType::default()).parse_expression_at(1);
-        let diagnostics = ret.map(|ret| ret.diagnostics).unwrap_or_else(|e| e.diagnostics);
+        let diagnostics = ret.map_or_else(|e| e.diagnostics, |ret| ret.diagnostics);
         let at: Vec<_> = diagnostics.iter().map(|d| d.labels[0].offset()).collect();
         assert_eq!(diagnostics[0].code.number.as_deref(), Some("8016"));
         assert!(at.is_sorted(), "{at:?}");

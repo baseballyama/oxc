@@ -10,7 +10,7 @@
     reason = "Replacing TryFrom<&str> would break existing callers of the linter API"
 )]
 
-use std::{path::Path, rc::Rc};
+use std::{path::Path, rc::Rc, sync::Arc};
 
 use oxc_allocator::{Allocator, AllocatorPool};
 use oxc_ast::ast_kind::AST_TYPE_MAX;
@@ -23,7 +23,6 @@ use std::{
     iter,
     ptr::{self, NonNull},
     string::ToString,
-    sync::Arc,
     time::Duration,
 };
 

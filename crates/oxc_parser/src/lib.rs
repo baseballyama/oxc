@@ -1499,18 +1499,22 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             {
                 tokens.pop();
             }
-            // As for a program, the lexer's errors come first.
+            // As for a program, in reading order. Of the parser's own errors only those that a
+            // reader stops at before the fatal one are kept: a reserved word in strict code, and a
+            // type assertion in JavaScript.
+            let lexer = parser.lexer.errors.into_iter().map(ParserDiagnostic::into_diagnostic);
+            let parsed = (parser.errors.into_iter())
+                .filter(|error| {
+                    matches!(
+                        error,
+                        ParserDiagnostic::strict_reserved_word { .. }
+                            | ParserDiagnostic::as_in_ts { .. }
+                            | ParserDiagnostic::satisfies_in_ts { .. }
+                    )
+                })
+                .map(ParserDiagnostic::into_diagnostic);
             let diagnostics =
-                parser
-                    .lexer
-                    .errors
-                    .into_iter()
-                    .chain(parser.errors.into_iter().filter(|error| {
-                        matches!(error, ParserDiagnostic::strict_reserved_word { .. })
-                    }))
-                    .chain([error])
-                    .map(ParserDiagnostic::into_diagnostic)
-                    .collect();
+                in_reading_order(lexer, parsed).chain([error.into_diagnostic()]).collect();
             let irregular_whitespaces =
                 std::mem::take(&mut parser.lexer.trivia_builder.irregular_whitespaces);
             return Err(PartError { diagnostics, tokens, irregular_whitespaces });
@@ -2101,6 +2105,23 @@ mod test {
         let allocator = Allocator::default();
         let result = Parser::new(&allocator, "{a +}", SourceType::default()).parse_expression_at(1);
         assert!(result.is_err());
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn a_fatal_part_keeps_an_assertion_in_javascript_before_the_lexer_error() {
+        for (source, code) in [("{x as 1x}", "8016"), ("{x satisfies \"a}", "8037")] {
+            let allocator = Allocator::default();
+            let Err(error) =
+                Parser::new(&allocator, source, SourceType::default()).parse_expression_at(1)
+            else {
+                panic!("{source}");
+            };
+            let first = &error.diagnostics[0];
+            assert_eq!(first.code.number.as_deref(), Some(code), "{source}");
+            assert_eq!(first.labels[0].offset(), 3, "{source}");
+            assert!(error.diagnostics.len() > 1, "{source}: the lexer error follows");
+        }
     }
 
     #[test]

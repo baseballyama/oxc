@@ -182,6 +182,10 @@ export function registerPlugin(
   const ruleNames = Object.keys(rules);
   const ruleNamesLen = ruleNames.length;
 
+  // Only added to `registeredRules` once all rules are valid. If a rule is invalid, Rust does not register the plugin,
+  // so any rules left in `registeredRules` would make the offsets of plugins loaded later wrong.
+  const newRules: RuleDetails[] = [];
+
   for (let i = 0; i < ruleNamesLen; i++) {
     const ruleName = ruleNames[i],
       rule = rules[ruleName];
@@ -320,9 +324,10 @@ export function registerPlugin(
     // Do this after calling `createOnce` - `createOnce` should not have access to `id` property.
     Object.defineProperty(ruleDetails.context, "id", { value: fullRuleName });
 
-    registeredRules.push(ruleDetails);
+    newRules.push(ruleDetails);
   }
 
+  registeredRules.push(...newRules);
   registeredPluginNames.add(pluginName);
 
   return { name: pluginName, offset, ruleNames };

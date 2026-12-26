@@ -1540,18 +1540,21 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 if self.cur_token().is_on_new_line() {
                     break;
                 }
+                // At the keyword and before the type, so that it precedes an error the type holds.
+                if !self.is_ts {
+                    let keyword = self.cur_token().span();
+                    self.error(if kind == Kind::As {
+                        diagnostics::as_in_ts(keyword)
+                    } else {
+                        diagnostics::satisfies_in_ts(keyword)
+                    });
+                }
                 self.bump_any();
                 let type_annotation = self.parse_ts_type();
                 let span = self.end_span(lhs_start);
                 lhs = if kind == Kind::As {
-                    if !self.is_ts {
-                        self.error(diagnostics::as_in_ts(span));
-                    }
                     Expression::new_ts_as_expression(span, lhs, type_annotation, self)
                 } else {
-                    if !self.is_ts {
-                        self.error(diagnostics::satisfies_in_ts(span));
-                    }
                     Expression::new_ts_satisfies_expression(span, lhs, type_annotation, self)
                 };
                 // Assertions must be erasable without changing how the surrounding operators bind.

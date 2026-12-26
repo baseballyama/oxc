@@ -1701,6 +1701,23 @@ mod test {
     }
 
     #[test]
+    fn an_assertion_in_javascript_is_reported_at_its_keyword_before_its_type() {
+        for (source, code, keyword) in [
+            ("x as 1x", "8016", 2),
+            ("x satisfies 0b12", "8037", 2),
+            ("a + (x as any) + 1x", "8016", 7),
+        ] {
+            let allocator = Allocator::default();
+            let ret = Source::from_str(source, SourceType::mjs(), &allocator).parse();
+            let first = &ret.diagnostics[0];
+            assert_eq!(first.code.number.as_deref(), Some(code), "{source}");
+            let label = first.labels.first().unwrap();
+            assert_eq!(label.offset(), keyword, "{source}");
+            assert!(ret.diagnostics.len() > 1, "{source}: the lexer error follows");
+        }
+    }
+
+    #[test]
     fn a_declare_accessor_keeps_its_modifier_and_its_error() {
         let allocator = Allocator::default();
         let source = "class C { declare accessor a: number; accessor b = 1; }";

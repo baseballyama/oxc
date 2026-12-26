@@ -1481,6 +1481,11 @@ impl GenExpr for Expression<'_> {
     }
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
+        if p.options.literals_below_calls && precedence >= Precedence::Postfix && self.is_literal()
+        {
+            p.wrap(true, |p| self.gen_expr(p, Precedence::Lowest, ctx));
+            return;
+        }
         match self {
             // Most common expressions first (identifiers, member access, calls)
             Self::Identifier(ident) => ident.print(p, ctx),

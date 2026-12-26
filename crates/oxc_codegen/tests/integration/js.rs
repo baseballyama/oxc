@@ -1654,6 +1654,31 @@ fn parentheses_as_written() {
 }
 
 #[test]
+fn literals_below_calls() {
+    let below = || CodegenOptions {
+        literals_below_calls: true,
+        numbers_as_written: true,
+        ..CodegenOptions::default()
+    };
+    for (source, expected) in [
+        ("x = \"a\".length;", "x = (\"a\").length;\n"),
+        ("x = \"a\"[0];", "x = (\"a\")[0];\n"),
+        ("x = /a/.test(s);", "x = (/a/).test(s);\n"),
+        ("x = true.toString();", "x = (true).toString();\n"),
+        ("x = null?.x;", "x = (null)?.x;\n"),
+        ("x = 1n.x + 1 .x + 1.5.x;", "x = (1n).x + (1).x + (1.5).x;\n"),
+        ("x = \"a\"();", "x = (\"a\")();\n"),
+        ("x = new (\"a\")();", "x = new (\"a\")();\n"),
+        ("x = \"a\"`t`;", "x = (\"a\")`t`;\n"),
+        ("x = class extends \"a\" {};", "x = class extends (\"a\") {};\n"),
+        ("x = `t`.length + !\"a\" + await 1 + -1;", "x = `t`.length + !\"a\" + await 1 + -1;\n"),
+    ] {
+        test_options(source, expected, below());
+    }
+    test("x = \"a\".length + 1 .x;", "x = \"a\".length + 1 .x;\n");
+}
+
+#[test]
 fn numbers_as_written() {
     let written = || CodegenOptions { numbers_as_written: true, ..CodegenOptions::default() };
     for source in [

@@ -55,6 +55,13 @@ pub struct CodegenOptions {
     /// Default is `false`.
     pub parentheses_as_written: bool,
 
+    /// Print a literal that is the object of a member expression, a callee, a tag or a class's
+    /// superclass in parentheses, as esrap does, which ranks a literal below member and call
+    /// expressions (`("a").length`, `(1).x`).
+    ///
+    /// Default is `false`.
+    pub literals_below_calls: bool,
+
     /// Map the source the way esrap does: only where a printed node starts or ends. A line no
     /// mapping reaches stays uncovered, a generated `if` maps its test, the `}` of a generated
     /// block maps where the last statement in it ends, and an expression maps its start at the
@@ -102,6 +109,7 @@ impl Default for CodegenOptions {
             escape_script_close_tag: true,
             numbers_as_written: false,
             parentheses_as_written: false,
+            literals_below_calls: false,
             source_map_nodes_only: false,
             comments: CommentOptions::default(),
             source_map_path: None,
@@ -122,6 +130,7 @@ impl CodegenOptions {
             escape_script_close_tag: true,
             numbers_as_written: false,
             parentheses_as_written: false,
+            literals_below_calls: false,
             source_map_nodes_only: false,
             comments: CommentOptions::disabled(),
             source_map_path: None,

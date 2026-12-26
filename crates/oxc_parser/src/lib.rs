@@ -1528,13 +1528,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let len = tokens.partition_point(|token| token.start() < end);
         let next_token = tokens.get(len).copied().filter(|token| token.kind() != Kind::Eof);
         tokens.truncate(len);
-        let diagnostics = parser
-            .lexer
-            .errors
-            .into_iter()
-            .chain(parser.errors)
-            .map(ParserDiagnostic::into_diagnostic)
-            .collect::<Diagnostics>();
+        // As for a program, in reading order.
+        let lexer = parser.lexer.errors.into_iter().map(ParserDiagnostic::into_diagnostic);
+        let parsed = parser.errors.into_iter().map(ParserDiagnostic::into_diagnostic);
+        let diagnostics = in_reading_order(lexer, parsed).collect::<Diagnostics>();
         // A part with errors is not inserted, so it leaves the counter unchanged
         if let Some(counter) = next_node_id
             && diagnostics.is_empty()
@@ -2122,6 +2119,18 @@ mod test {
             assert_eq!(first.labels[0].offset(), 3, "{source}");
             assert!(error.diagnostics.len() > 1, "{source}: the lexer error follows");
         }
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn a_part_reports_its_errors_in_reading_order() {
+        let allocator = Allocator::default();
+        let source = "{x as \\u00}";
+        let ret = Parser::new(&allocator, source, SourceType::default()).parse_expression_at(1);
+        let diagnostics = ret.map(|ret| ret.diagnostics).unwrap_or_else(|e| e.diagnostics);
+        let at: Vec<_> = diagnostics.iter().map(|d| d.labels[0].offset()).collect();
+        assert_eq!(diagnostics[0].code.number.as_deref(), Some("8016"));
+        assert!(at.is_sorted(), "{at:?}");
     }
 
     #[test]

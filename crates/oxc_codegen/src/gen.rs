@@ -1491,11 +1491,6 @@ impl GenExpr for Expression<'_> {
     }
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
-        if p.options.literals_below_calls && precedence >= Precedence::Postfix && self.is_literal()
-        {
-            p.wrap(true, |p| self.gen_expr(p, Precedence::Lowest, ctx));
-            return;
-        }
         match self {
             // Most common expressions first (identifiers, member access, calls)
             Self::Identifier(ident) => ident.print(p, ctx),
@@ -1793,7 +1788,12 @@ impl GenExpr for ComputedMemberExpression<'_> {
             .get_identifier_reference()
             .is_some_and(|r| p.get_identifier_reference_name(r) == "let");
         p.wrap(wrap, |p| {
-            self.object.print_expr(p, Precedence::Postfix, ctx.intersection(Context::FORBID_CALL));
+            print_access_operand(
+                p,
+                &self.object,
+                Precedence::Postfix,
+                ctx.intersection(Context::FORBID_CALL),
+            );
         });
         if self.optional {
             p.print_str("?.");
@@ -1806,7 +1806,12 @@ impl GenExpr for ComputedMemberExpression<'_> {
 
 impl GenExpr for StaticMemberExpression<'_> {
     fn gen_expr(&self, p: &mut Codegen, _precedence: Precedence, ctx: Context) {
-        self.object.print_expr(p, Precedence::Postfix, ctx.intersection(Context::FORBID_CALL));
+        print_access_operand(
+            p,
+            &self.object,
+            Precedence::Postfix,
+            ctx.intersection(Context::FORBID_CALL),
+        );
         if self.optional {
             p.print_ascii_byte(b'?');
         } else if p.need_space_before_dot == p.code_len() {
@@ -1820,12 +1825,33 @@ impl GenExpr for StaticMemberExpression<'_> {
 
 impl GenExpr for PrivateFieldExpression<'_> {
     fn gen_expr(&self, p: &mut Codegen, _precedence: Precedence, ctx: Context) {
-        self.object.print_expr(p, Precedence::Postfix, ctx.intersection(Context::FORBID_CALL));
+        print_access_operand(
+            p,
+            &self.object,
+            Precedence::Postfix,
+            ctx.intersection(Context::FORBID_CALL),
+        );
         if self.optional {
             p.print_ascii_byte(b'?');
         }
         p.print_ascii_byte(b'.');
         self.field.print(p, ctx);
+    }
+}
+
+/// Prints the object of a member expression, a callee, a tag or a superclass. Under
+/// `literals_below_calls` a literal prints in parentheses, as esrap ranks it below member and call
+/// expressions.
+fn print_access_operand(
+    p: &mut Codegen,
+    operand: &Expression<'_>,
+    precedence: Precedence,
+    ctx: Context,
+) {
+    if p.options.literals_below_calls && operand.without_parentheses().is_literal() {
+        p.wrap(true, |p| operand.print_expr(p, Precedence::Lowest, Context::empty()));
+    } else {
+        operand.print_expr(p, precedence, ctx);
     }
 }
 
@@ -1875,7 +1901,7 @@ impl GenExpr for CallExpression<'_> {
             } else if is_arrow_body {
                 p.start_of_arrow_expr = p.code_len();
             }
-            self.callee.print_expr(p, Precedence::Postfix, Context::empty());
+            print_access_operand(p, &self.callee, Precedence::Postfix, Context::empty());
             if self.optional {
                 p.print_str("?.");
             }
@@ -2743,7 +2769,12 @@ impl GenExpr for TaggedTemplateExpression<'_> {
     fn gen_expr(&self, p: &mut Codegen, _precedence: Precedence, ctx: Context) {
         p.add_source_mapping(self.span);
         // Propagate `FORBID_CALL` to the tag so a `new` callee like `f()` wraps.
-        self.tag.print_expr(p, Precedence::Postfix, ctx.intersection(Context::FORBID_CALL));
+        print_access_operand(
+            p,
+            &self.tag,
+            Precedence::Postfix,
+            ctx.intersection(Context::FORBID_CALL),
+        );
         if let Some(type_parameters) = &self.type_arguments {
             type_parameters.print(p, ctx);
         }
@@ -2811,7 +2842,7 @@ impl GenExpr for NewExpression<'_> {
             p.add_source_mapping(self.span);
             p.print_str("new");
             p.print_soft_space();
-            self.callee.print_expr(p, Precedence::New, Context::FORBID_CALL);
+            print_access_operand(p, &self.callee, Precedence::New, Context::FORBID_CALL);
             if let Some(type_parameters) = &self.type_arguments {
                 type_parameters.print(p, ctx);
             }
@@ -2972,7 +3003,12 @@ impl Gen for Class<'_> {
                 p.print_soft_space();
                 p.print_space_before_identifier();
                 p.print_str("extends ");
-                heritage.expression.print_expr(p, Precedence::Postfix, Context::empty());
+                print_access_operand(
+                    p,
+                    &heritage.expression,
+                    Precedence::Postfix,
+                    Context::empty(),
+                );
                 if let Some(super_type_parameters) = &heritage.type_arguments {
                     super_type_parameters.print(p, ctx);
                 }

@@ -1673,7 +1673,10 @@ fn literals_below_calls() {
         ("x = new (\"a\")();", "x = new (\"a\")();\n"),
         ("x = \"a\"`t`;", "x = (\"a\")`t`;\n"),
         ("x = class extends \"a\" {};", "x = class extends (\"a\") {};\n"),
-        ("x = `t`.length + !\"a\" + await 1 + -1;", "x = `t`.length + !\"a\" + await 1 + -1;\n"),
+        (
+            "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;",
+            "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;\n",
+        ),
     ] {
         test_options(source, expected, below());
     }

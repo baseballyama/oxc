@@ -6,7 +6,7 @@
 // Rule::from_configuration returns Result but documenting errors is not useful here.
 #![expect(clippy::missing_errors_doc)]
 
-use std::{path::Path, rc::Rc};
+use std::{path::Path, rc::Rc, sync::Arc};
 
 use oxc_allocator::{Allocator, AllocatorPool};
 use oxc_ast::ast_kind::AST_TYPE_MAX;
@@ -19,7 +19,6 @@ use std::{
     iter,
     ptr::{self, NonNull},
     string::ToString,
-    sync::Arc,
     time::Duration,
 };
 

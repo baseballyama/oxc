@@ -15501,7 +15501,7 @@ impl<'a> ClassElement<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
-    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
+    /// * `declare`: Property was declared with a `declare` modifier (TS1243), which TypeScript's emit erases
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn new_accessor_property(
@@ -16104,7 +16104,7 @@ impl<'a> AccessorProperty<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
-    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
+    /// * `declare`: Property was declared with a `declare` modifier (TS1243), which TypeScript's emit erases
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn new(
@@ -16153,7 +16153,7 @@ impl<'a> AccessorProperty<'a> {
     /// * `static`: Property was declared with a `static` modifier
     /// * `override`: Property was declared with a `override` modifier
     /// * `definite`: Property has a `!` after its key.
-    /// * `declare`: Property was declared with a `declare` modifier, which TypeScript rejects (TS1243) and its
+    /// * `declare`: Property was declared with a `declare` modifier (TS1243), which TypeScript's emit erases
     /// * `accessibility`: Accessibility modifier.
     #[inline]
     pub fn boxed(

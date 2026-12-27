@@ -438,9 +438,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             FunctionKind::TSDeclaration => FunctionType::TSDeclareFunction,
         };
 
-        if FunctionType::TSDeclareFunction == function_type
-            || FunctionType::TSEmptyBodyFunctionExpression == function_type
-        {
+        // A `declare function` written with a body ends at its `}`, as TypeScript reads it: a `;`
+        // after it is a statement of its own.
+        if body.is_none() {
             self.asi();
         }
 

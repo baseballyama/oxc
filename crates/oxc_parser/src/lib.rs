@@ -1719,6 +1719,16 @@ mod test {
     }
 
     #[test]
+    fn a_declare_function_with_a_body_leaves_the_semicolon_after_it_a_statement() {
+        let allocator = Allocator::default();
+        let ret =
+            Source::from_str("declare function f() {};", SourceType::ts(), &allocator).parse();
+        let ends: Vec<_> = ret.program.body.iter().map(|s| s.span().end).collect();
+        assert_eq!(ends, [23, 24]);
+        assert!(matches!(ret.program.body[1], Statement::EmptyStatement(_)));
+    }
+
+    #[test]
     fn an_extra_dynamic_import_argument_is_labelled_where_it_starts() {
         let allocator = Allocator::default();
         let ret = Source::from_str("import(a, b, c);", SourceType::mjs(), &allocator).parse();

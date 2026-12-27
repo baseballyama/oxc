@@ -708,6 +708,8 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         }
 
         if modifiers.contains(ModifierKind::Accessor) {
+            // tsc reads a `constructor` name as a constructor, which goes on with its `(`.
+            let key_is_identifier = matches!(name, PropertyKey::StaticIdentifier(_));
             if let Some(optional_span) = optional_span {
                 self.error(diagnostics::optional_accessor_property(optional_span));
             }
@@ -715,7 +717,16 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 && let Some((name, span)) = name.prop_name()
             {
                 if name == "constructor" {
-                    self.error(diagnostics::constructor_accessor(span));
+                    if key_is_identifier {
+                        let found = self.cur_token();
+                        self.error(diagnostics::expect_token(
+                            Kind::LParen,
+                            found.kind(),
+                            found.span(),
+                        ));
+                    } else {
+                        self.error(diagnostics::constructor_accessor(span));
+                    }
                 }
                 if name == "prototype" && modifiers.contains(ModifierKind::Static) {
                     self.error(diagnostics::static_prototype(span));

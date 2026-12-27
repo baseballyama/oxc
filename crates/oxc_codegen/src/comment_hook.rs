@@ -111,6 +111,13 @@ impl CommentWriter<'_, '_> {
     pub fn newline(&mut self) {
         self.p.line_due = true;
     }
+
+    /// Starts a line for what is written next, unless one has just started.
+    pub fn break_line(&mut self) {
+        if !matches!(self.p.code.last_byte(), None | Some(b'\n')) {
+            self.p.line_due = true;
+        }
+    }
 }
 
 /// What the printer does after a hook wrote, which decides how a line break it asked for is

@@ -1719,6 +1719,19 @@ mod test {
     }
 
     #[test]
+    fn an_extra_dynamic_import_argument_is_labelled_where_it_starts() {
+        let allocator = Allocator::default();
+        let ret = Source::from_str("import(a, b, c);", SourceType::mjs(), &allocator).parse();
+        let labels: Vec<_> = ret
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.number.as_deref() == Some("1450"))
+            .flat_map(|d| d.labels.iter().map(oxc_span::LabeledSpan::offset))
+            .collect();
+        assert_eq!(labels, [13]);
+    }
+
+    #[test]
     fn errors_worded_as_tsc_words_them_carry_its_codes() {
         let cases = [
             ("class C { @d constructor() {} }", SourceType::ts(), "1206"),

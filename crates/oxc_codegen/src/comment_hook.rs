@@ -119,9 +119,11 @@ impl CommentWriter<'_, '_> {
         self.p.line_due = true;
     }
 
-    /// Starts a line for what is written next, unless one has just started.
+    /// Starts a line for what is written next, unless only an indent is on the line so far.
     pub fn break_line(&mut self) {
-        if !matches!(self.p.code.last_byte(), None | Some(b'\n')) {
+        let code = self.p.code.as_bytes();
+        let line = code.iter().rposition(|&b| b == b'\n').map_or(code, |at| &code[at + 1..]);
+        if !code.is_empty() && !line.iter().all(|&b| matches!(b, b' ' | b'\t')) {
             self.p.line_due = true;
         }
     }

@@ -120,7 +120,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 &modifiers,
                 ModifierKinds::new([ModifierKind::Async]),
                 true,
-                diagnostics::modifier_cannot_be_used_here,
+                diagnostics::method_modifier_cannot_be_used_here,
             );
             let method = self.parse_method(
                 modifiers.contains_async(),
@@ -274,7 +274,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::none(),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::method_modifier_cannot_be_used_here,
         );
         ObjectPropertyKind::MethodProperty(ObjectMethodProperty::boxed(
             self.end_span(start),

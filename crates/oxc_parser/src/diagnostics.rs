@@ -986,6 +986,12 @@ parser_diagnostics! {
     };
 
     modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
+        ts_error("1042", format!("'{}' modifier cannot be used here.", modifier.kind))
+            .with_label(modifier.span())
+            .with_allowed_modifier_help(allowed)
+    };
+
+    method_modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
         modifier_not_allowed(modifier.kind)
             .with_label(modifier.span())
             .with_allowed_modifier_help(allowed)

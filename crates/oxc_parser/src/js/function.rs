@@ -474,7 +474,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare, ModifierKind::Async]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
 
         Function::boxed(

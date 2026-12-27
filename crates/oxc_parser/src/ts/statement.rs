@@ -47,7 +47,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare, ModifierKind::Const]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
         TSEnumDeclaration::boxed(span, id, body, r#const, modifiers.contains_declare(), self)
     }
@@ -200,7 +200,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
 
         TSTypeAliasDeclaration::boxed(span, id, params, ty, modifiers.contains_declare(), self)
@@ -306,7 +306,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             true,
             |modifier, allowed| match modifier.kind {
                 ModifierKind::Abstract => diagnostics::illegal_abstract_modifier(modifier.span()),
-                _ => diagnostics::modifier_cannot_be_used_here(modifier, allowed),
+                _ => diagnostics::declaration_modifier_cannot_be_used_here(modifier, allowed),
             },
         );
         if let Some((implements_kw_span, implements)) = implements {
@@ -550,7 +550,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
         TSExternalModuleDeclaration::boxed(
             self.end_span(start),
@@ -699,7 +699,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
         TSNamespaceDeclaration::boxed(
             self.end_span(start),
@@ -726,7 +726,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             modifiers,
             ModifierKinds::new([ModifierKind::Declare]),
             true,
-            diagnostics::modifier_cannot_be_used_here,
+            diagnostics::declaration_modifier_cannot_be_used_here,
         );
 
         TSGlobalDeclaration::boxed(
@@ -793,7 +793,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                     modifiers,
                     ModifierKinds::new([ModifierKind::Declare]),
                     true,
-                    diagnostics::modifier_cannot_be_used_here,
+                    diagnostics::declaration_modifier_cannot_be_used_here,
                 );
                 let decl = self.parse_variable_declaration(
                     start,
@@ -832,7 +832,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                         ModifierKind::Abstract => {
                             diagnostics::illegal_abstract_modifier(modifier.span())
                         }
-                        _ => diagnostics::modifier_cannot_be_used_here(modifier, allowed),
+                        _ => {
+                            diagnostics::declaration_modifier_cannot_be_used_here(modifier, allowed)
+                        }
                     },
                 );
                 self.bump_any();

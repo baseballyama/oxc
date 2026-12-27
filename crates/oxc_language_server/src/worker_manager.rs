@@ -283,6 +283,17 @@ impl WorkerManager {
         None
     }
 
+    /// [`Self::get_worker_for_uri`] for a caller that already holds the lock of `workers`.
+    /// A second read lock would never be granted once a writer, such as
+    /// [`Self::stop_manager`], waits between the two.
+    pub fn find_worker<'a>(
+        &'a self,
+        workers: &'a [WorkspaceWorker],
+        uri: &Uri,
+    ) -> Option<&'a WorkspaceWorker> {
+        Self::find_worker_for_uri(workers, uri).or_else(|| self.read_dynamic_worker())
+    }
+
     /// Return the URI for the parent directory of a `file://` URI, or `None`
     /// when the URI has no parent or cannot be converted to a path.
     fn get_parent_dir_uri(file_uri: &Uri) -> Option<Uri> {

@@ -243,7 +243,8 @@ impl LanguageServer for Backend {
             if capabilities.diagnostic_mode == DiagnosticMode::Push {
                 for uri in &known_uris {
                     // Check if this worker is the most specific one for this URI
-                    let Some(worker) = self.worker_manager.get_worker_for_uri(uri).await else {
+                    let Some(worker) = self.worker_manager.find_worker(workspace_workers, uri)
+                    else {
                         continue;
                     };
                     let document = self.file_system.get_document(uri);

@@ -1737,6 +1737,8 @@ mod test {
             ("class C { @d constructor() {} }", SourceType::ts(), "1206"),
             ("({ static m() {} });", SourceType::ts(), "1042"),
             ("async enum E {}", SourceType::ts(), "1042"),
+            ("readonly let x = 1;", SourceType::ts(), "1024"),
+            ("({ readonly m() {} });", SourceType::ts(), "1024"),
             ("public function f() {}", SourceType::ts(), "1044"),
             ("namespace N { static let x = 1; }", SourceType::ts(), "1044"),
             ("function f(...a,) {}", SourceType::mjs(), "1013"),

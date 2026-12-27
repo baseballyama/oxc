@@ -986,7 +986,7 @@ parser_diagnostics! {
     };
 
     modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
-        ts_error("1042", format!("'{}' modifier cannot be used here.", modifier.kind))
+        modifier_not_allowed(modifier.kind)
             .with_label(modifier.span())
             .with_allowed_modifier_help(allowed)
     };
@@ -1000,7 +1000,7 @@ parser_diagnostics! {
         ) {
             ts_error("1044", format!("'{kind}' modifier cannot appear on a module or namespace element."))
         } else {
-            ts_error("1042", format!("'{kind}' modifier cannot be used here."))
+            modifier_not_allowed(kind)
         };
         error.with_label(modifier.span()).with_allowed_modifier_help(allowed)
     };
@@ -1580,4 +1580,18 @@ pub fn duplicate_export(name: &str, declared_span: Span, redeclared_span: Span) 
 #[cold]
 pub fn duplicate_default_export(spans: Vec<Span>) -> OxcDiagnostic {
     ts_error("2528", "A module cannot have multiple default exports.").with_labels(spans)
+}
+
+/// tsc's error for a modifier where none of its kind is allowed; it names where `readonly` goes.
+fn modifier_not_allowed(kind: ModifierKind) -> OxcDiagnostic {
+    if matches!(kind, ModifierKind::Readonly) {
+        ts_error(
+            "1024",
+            format!(
+                "'{kind}' modifier can only appear on a property declaration or index signature."
+            ),
+        )
+    } else {
+        ts_error("1042", format!("'{kind}' modifier cannot be used here."))
+    }
 }

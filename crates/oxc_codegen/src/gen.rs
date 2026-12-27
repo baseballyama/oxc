@@ -742,7 +742,7 @@ impl Gen for ReturnStatement<'_> {
             p.print_soft_space();
             // upstream's printer wraps an argument that a comment precedes, which also keeps a
             // line comment from ending the statement.
-            let wrap = p.hook_comment_before(arg.span());
+            let wrap = p.hook_wraps_return(arg.span());
             if wrap {
                 p.print_ascii_byte(b'(');
             }

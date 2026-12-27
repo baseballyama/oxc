@@ -69,6 +69,13 @@ pub trait CommentHook {
         let _ = span;
         false
     }
+
+    /// Whether a `return` puts its argument, which starts at `to` and has comments before it, in
+    /// parentheses, as esrap does for any comment there.
+    fn wraps_return(&self, to: u32) -> bool {
+        let _ = to;
+        true
+    }
 }
 
 /// What a [`CommentHook`] may write.
@@ -300,6 +307,17 @@ impl<'a> Codegen<'a> {
         self.hook_next.is_some_and(|c| c < until) && {
             let first = items.into_iter().find_map(located).map_or(until, |s| s.start);
             hook.breaks(first, until, trailing)
+        }
+    }
+
+    /// Whether a `return` wraps the argument at `span`, see [`CommentHook::wraps_return`].
+    #[inline]
+    pub(crate) fn hook_wraps_return(&self, span: Span) -> bool {
+        match (&self.comment_hook, located(span)) {
+            (Some(hook), Some(s)) if self.hook_next.is_some_and(|c| c < s.start) => {
+                hook.wraps_return(s.start)
+            }
+            _ => false,
         }
     }
 

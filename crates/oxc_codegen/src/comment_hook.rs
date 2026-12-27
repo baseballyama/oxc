@@ -223,7 +223,8 @@ impl<'a> Codegen<'a> {
     /// span. The statement's line ends here.
     #[inline]
     pub(crate) fn hook_after_statement(&mut self, end: Span, next: Option<Span>, owner: Span) {
-        if self.hook_next.is_some() {
+        // A statement of no width, which only a transform writes, stands on a line of its own.
+        if self.hook_next.is_some() && !end.is_empty() {
             let next = Self::statement_next(next, owner);
             self.hook_trailing(located(end).map(|s| s.end), next, Then::Line);
         }

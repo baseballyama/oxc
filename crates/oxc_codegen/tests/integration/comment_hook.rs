@@ -175,6 +175,20 @@ fn a_node_without_a_span_has_no_position() {
 }
 
 #[test]
+fn a_statement_of_no_width_takes_no_trailing_comment() {
+    let allocator = Allocator::default();
+    let mut parsed = Source::from_str("\na;\nb;\n", SourceType::mjs(), &allocator).parse();
+    if let Statement::ExpressionStatement(s) = &mut parsed.program.body[0] {
+        s.span = Span::empty(1);
+    }
+    let (_, log) = print(&parsed.program, &[]);
+    // It is still reported where it starts, so the comments before it go there.
+    assert!(log.iter().any(|l| l == "node 1..1"), "{log:?}");
+    // Only the parsed statement after it reports its end.
+    assert_eq!(lines(&log, "trailing"), ["trailing 6 7"]);
+}
+
+#[test]
 fn a_space_at_the_start_of_a_line_is_the_indent() {
     struct Trailing;
     impl CommentHook for Trailing {

@@ -1603,9 +1603,17 @@ impl GenExpr for ParenthesizedExpression<'_> {
 
     fn gen_expr(&self, p: &mut Codegen, precedence: Precedence, ctx: Context) {
         if p.options.parentheses_as_written {
+            // The comments before a pair the source wrote go before it, as they were written.
+            let reported = p.hook_next.is_some() && p.hook_comment_before(self.span);
+            if reported {
+                p.hook_before(self.span, true);
+            }
             p.print_ascii_byte(b'(');
             self.expression.print_expr(p, Precedence::Lowest, ctx & Context::TYPESCRIPT);
             p.print_ascii_byte(b')');
+            if reported {
+                p.hook_after(self.span);
+            }
         } else {
             self.expression.print_expr(p, precedence, ctx);
         }

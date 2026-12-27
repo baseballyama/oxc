@@ -1042,6 +1042,49 @@ mod test_suite {
     }
 
     #[tokio::test]
+    async fn test_shutdown_while_the_configuration_is_requested() {
+        let init_options =
+            InitializeRequestOptions { workspace_configuration: true, ..Default::default() };
+        let mut server = TestServer::new(|client| {
+            Backend::new(
+                client,
+                server_info(),
+                create_workspace_manager_with_builder(FakeToolBuilder::new(DiagnosticMode::Push)),
+            )
+        });
+        server.send_request(initialize_request(init_options)).await;
+        assert!(server.recv_response().await.is_ok());
+        let uri = format!("{WORKSPACE}/diagnostics.config");
+        server.send_request(did_open(&uri, "content")).await;
+        server.send_request(initialized_notification()).await;
+
+        let configuration = server.recv_notification().await;
+        assert_eq!(configuration.method(), "workspace/configuration");
+        server.send_request(shutdown_request(2)).await;
+        // `shutdown` waits for the workers before the answer to the request arrives.
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        server
+            .send_response(Response::from_ok(configuration.id().unwrap().clone(), json!([null])))
+            .await;
+
+        let answered = async {
+            // The diagnostics of the open file come first, then those that `shutdown` clears.
+            for count in [1, 0] {
+                let published = server.recv_notification().await;
+                let params: PublishDiagnosticsParams =
+                    serde_json::from_value(published.params().unwrap().clone()).unwrap();
+                assert_eq!(params.diagnostics.len(), count);
+            }
+            server.recv_response().await
+        };
+        let response = tokio::time::timeout(std::time::Duration::from_secs(5), answered)
+            .await
+            .expect("an answer to `shutdown`");
+        assert!(response.is_ok());
+        assert_eq!(response.id(), &Id::Number(2));
+    }
+
+    #[tokio::test]
     async fn test_dynamic_watched_files_registration() {
         let init_options =
             InitializeRequestOptions { dynamic_watchers: true, ..Default::default() };

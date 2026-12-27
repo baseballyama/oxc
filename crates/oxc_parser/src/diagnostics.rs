@@ -991,6 +991,20 @@ parser_diagnostics! {
             .with_allowed_modifier_help(allowed)
     };
 
+    // tsc names a module or namespace element for `static` and the accessibility modifiers.
+    declaration_modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
+        let kind = modifier.kind;
+        let error = if matches!(
+            kind,
+            ModifierKind::Static | ModifierKind::Public | ModifierKind::Private | ModifierKind::Protected
+        ) {
+            ts_error("1044", format!("'{kind}' modifier cannot appear on a module or namespace element."))
+        } else {
+            ts_error("1042", format!("'{kind}' modifier cannot be used here."))
+        };
+        error.with_label(modifier.span()).with_allowed_modifier_help(allowed)
+    };
+
     accessor_only_on_property_declaration(modifier: Modifier, allowed: Option<ModifierKinds>) => {
         ts_error("1275", "'accessor' modifier can only appear on a property declaration.")
             .with_label(modifier.span())

@@ -120,7 +120,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             ModifierKind::Declare | ModifierKind::Abstract => {
                 diagnostics::modifier_in_ts(modifier.kind, modifier.span())
             }
-            _ => diagnostics::modifier_cannot_be_used_here(modifier, allowed),
+            _ => diagnostics::declaration_modifier_cannot_be_used_here(modifier, allowed),
         });
 
         Class::boxed(

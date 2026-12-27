@@ -50,7 +50,7 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         // Allow trailing comma
         self.bump(Kind::Comma);
         if !self.eat(Kind::RParen) {
-            let error = diagnostics::import_arguments(self.end_span(start));
+            let error = diagnostics::import_arguments(self.cur_token().span());
             return self.fatal_error(error);
         }
         self.ctx = self.ctx.and_in(has_in);

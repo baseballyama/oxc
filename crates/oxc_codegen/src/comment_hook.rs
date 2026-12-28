@@ -111,6 +111,16 @@ impl CommentWriter<'_, '_> {
     pub fn newline(&mut self) {
         self.p.line_due = true;
     }
+
+    /// Ends the line the printer is on and leaves a blank line before what is written next.
+    pub fn blank_line(&mut self) {
+        if self.p.line_due {
+            self.p.end_line();
+        } else if self.p.code.last_byte() != Some(b'\n') {
+            self.p.print_ascii_byte(b'\n');
+        }
+        self.p.line_due = true;
+    }
 }
 
 /// What the printer does after a hook wrote, which decides how a line break it asked for is

@@ -587,8 +587,11 @@ pub fn check_function_declaration<'a>(
     is_if_stmt_or_labeled_stmt: bool,
     ctx: &SemanticBuilder<'a>,
 ) {
-    // Function declaration not allowed in statement position
-    if let Statement::FunctionDeclaration(decl) = stmt {
+    // Function declaration not allowed in statement position; a `declare`d one is a TypeScript
+    // declaration, which the parser reports there.
+    if let Statement::FunctionDeclaration(decl) = stmt
+        && !decl.declare
+    {
         if ctx.strict_mode() {
             ctx.error(diagnostics::function_declaration_strict(decl.span));
         } else if !is_if_stmt_or_labeled_stmt {
@@ -602,7 +605,9 @@ pub fn check_function_declaration_in_labeled_statement<'a>(
     body: &Statement<'a>,
     ctx: &SemanticBuilder<'a>,
 ) {
-    if let Statement::FunctionDeclaration(decl) = body {
+    if let Statement::FunctionDeclaration(decl) = body
+        && !decl.declare
+    {
         if ctx.strict_mode() {
             ctx.error(diagnostics::function_declaration_strict(decl.span));
         } else {

@@ -1177,10 +1177,13 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         };
 
         if self.at(Kind::QuestionDot) {
-            // Read from the source: without kept parentheses the callee's span leaves out a `)`
-            // that tsc names.
-            let callee_end = type_arguments.as_ref().map_or(self.prev_token_end, |t| t.span.start);
-            let callee_text = self.source_text[rhs_start as usize..callee_end as usize].trim_end();
+            // Read from the source up to where the callee ends, as tsc does: without kept
+            // parentheses the callee's span leaves out a `)` that tsc names.
+            let callee_end = match &type_arguments {
+                Some(_) => closing_parentheses_end(self.source_text, callee.span().end),
+                None => self.prev_token_end,
+            };
+            let callee_text = &self.source_text[rhs_start as usize..callee_end as usize];
             let error =
                 diagnostics::invalid_new_optional_chain(callee_text, self.cur_token().span());
             return self.fatal_error(error);
@@ -2346,4 +2349,31 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         }
         false
     }
+}
+
+/// Where the `)`s right after `end` in `source` end, past the whitespace and comments between
+/// them; `end` if none follows.
+fn closing_parentheses_end(source: &str, end: u32) -> u32 {
+    let bytes = source.as_bytes();
+    let (mut end, mut at) = (end as usize, end as usize);
+    loop {
+        match bytes.get(at..) {
+            Some([b' ' | b'\t' | b'\n' | b'\r', ..]) => at += 1,
+            Some([b'/', b'/', ..]) => {
+                at += bytes[at..].iter().position(|&b| b == b'\n').unwrap_or(bytes.len() - at);
+            }
+            Some([b'/', b'*', ..]) => {
+                let Some(close) = source[at + 2..].find("*/") else { break };
+                at += 2 + close + 2;
+            }
+            Some([b')', ..]) => {
+                at += 1;
+                end = at;
+            }
+            _ => break,
+        }
+    }
+    #[expect(clippy::cast_possible_truncation, reason = "source text is at most u32::MAX bytes")]
+    let end = end as u32;
+    end
 }

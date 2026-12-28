@@ -1737,6 +1737,9 @@ mod test {
             ("new a!?.b;", "a!", 6),
             ("new a<T>?.b;", "a", 8),
             ("new (a) <T>?.b;", "(a)", 11),
+            ("new a /*c*/ <T>?.b;", "a", 15),
+            ("new (a /*c*/) /*d*/ <T>?.b;", "(a /*c*/)", 23),
+            ("new ((a)) <T>?.b;", "((a))", 13),
         ];
         let options = ParseOptions { preserve_parens: false, ..ParseOptions::default() };
         for ((text, callee, at), options) in

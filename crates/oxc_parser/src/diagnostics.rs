@@ -550,8 +550,12 @@ parser_diagnostics! {
         .with_label(span)
     };
 
-    invalid_new_optional_chain(span: Span) => {
-        OxcDiagnostic::error("Invalid optional chain from new expression.").with_label(span)
+    invalid_new_optional_chain(callee: &'a str, span: Span) => {
+        ts_error(
+            "1209",
+            format!("Invalid optional chain from new expression. Did you mean to call '{callee}()'?"),
+        )
+        .with_label(span)
     };
 
     decorator_expression_not_parenthesized(span: Span) => {

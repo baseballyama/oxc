@@ -68,7 +68,8 @@ pub struct CodegenOptions {
     /// prints in parentheses (`("a").length`, `(function () {})()`, `({}).x`), as does a unary or
     /// update expression that `await` applies to (`await (-x)`) and every sequence. A statement or
     /// arrow body that would open with `{`, `function` or `class` prints all in parentheses. The
-    /// source's parentheses around a function (`pife`) do not print.
+    /// source's parentheses around a function (`pife`) do not print. A destructuring assignment
+    /// target named as its key prints shorthand (`{ a = 1 } = o`), as esrap prints it.
     ///
     /// Default is `false`.
     pub esrap_precedence: bool,

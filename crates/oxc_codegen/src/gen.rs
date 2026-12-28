@@ -2651,20 +2651,16 @@ impl Gen for AssignmentTargetPropertyIdentifier<'_> {
 
 impl Gen for AssignmentTargetPropertyProperty<'_> {
     fn r#gen(&self, p: &mut Codegen, ctx: Context) {
-        let omit_key = if p.options.minify {
-            let key_name = match &self.name {
-                PropertyKey::StaticIdentifier(ident) => Some(&ident.name),
-                _ => None,
-            };
-            let value_name =
-                self.binding.identifier().map(|id| p.get_identifier_reference_name(id));
-            match (key_name, value_name) {
-                (Some(key_name), Some(value_name)) => key_name == value_name,
+        // esrap prints shorthand where the target is named as its key, but keeps an explicit
+        // `__proto__`.
+        let omit_key = (p.options.minify || p.options.esrap_precedence)
+            && match (&self.name, self.binding.identifier()) {
+                (PropertyKey::StaticIdentifier(key), Some(id)) => {
+                    key.name == p.get_identifier_reference_name(id)
+                        && (p.options.minify || key.name != "__proto__")
+                }
                 _ => false,
-            }
-        } else {
-            false
-        };
+            };
         if !omit_key {
             self.name.print(p, ctx);
             p.print_colon();

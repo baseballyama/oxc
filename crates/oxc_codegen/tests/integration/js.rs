@@ -1670,6 +1670,9 @@ fn esrap_precedence() {
     };
     for (source, expected) in [
         ("x = \"a\".length;", "x = (\"a\").length;\n"),
+        ("for ({x, y: y = 1} of a) {}", "for ({x, y = 1} of a) {}\n"),
+        ("({ a: a, b: c = 2, [d]: d } = o);", "({a, b: c = 2, [d]: d} = o);\n"),
+        ("({ __proto__: __proto__ } = o);", "({__proto__: __proto__} = o);\n"),
         ("x = \"a\"[0];", "x = (\"a\")[0];\n"),
         ("x = /a/.test(s);", "x = (/a/).test(s);\n"),
         ("x = true.toString();", "x = (true).toString();\n"),

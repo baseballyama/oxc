@@ -375,17 +375,14 @@ fn print_if(if_stmt: &IfStatement<'_>, p: &mut Codegen, ctx: Context) {
                 p.print_soft_newline();
             }
         }
-        stmt if wrap_to_avoid_ambiguous_else(stmt) => {
+        // Only an `else` after the consequent can attach to an inner `if`.
+        stmt if if_stmt.alternate.is_some() && wrap_to_avoid_ambiguous_else(stmt) => {
             p.print_soft_space();
             p.print_block_start(stmt.span());
             stmt.print(p, ctx);
             p.needs_semicolon = false;
             p.print_block_end(stmt.span());
-            if if_stmt.alternate.is_some() {
-                p.print_soft_space();
-            } else {
-                p.print_soft_newline();
-            }
+            p.print_soft_space();
         }
         stmt => {
             p.print_body(stmt, ctx);

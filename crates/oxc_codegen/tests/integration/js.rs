@@ -414,6 +414,12 @@ fn if_stmt() {
     test_minify("if(x)a();else[b]", "if(x)a();else[b];");
     test_minify("if(x)a();else`b`", "if(x)a();else`b`;");
     test_minify("if(x)a();else debugger", "if(x)a();else debugger;");
+    // A nested `if` needs braces only when an `else` follows that would attach to it.
+    test("if (a) if (b) c();", "if (a) if (b) c();\n");
+    test("if (a) for (;;) if (b) c();", "if (a) for (;;) if (b) c();\n");
+    test("if (a) if (b) c(); else d();", "if (a) if (b) c();\nelse d();\n");
+    test("if (a) { if (b) c(); } else d();", "if (a) {\n\tif (b) c();\n} else d();\n");
+    test_minify("if(a)if(b)c()", "if(a)if(b)c();");
 }
 
 #[test]

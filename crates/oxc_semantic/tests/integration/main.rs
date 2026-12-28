@@ -2,6 +2,7 @@
 
 pub mod cfg;
 pub mod classes;
+pub mod declarations;
 pub mod enum_values;
 pub mod labels;
 pub mod modules;

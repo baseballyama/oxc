@@ -1177,7 +1177,10 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         };
 
         if self.at(Kind::QuestionDot) {
-            let callee_text = callee.span().source_text(self.source_text);
+            // Read from the source: without kept parentheses the callee's span leaves out a `)`
+            // that tsc names.
+            let callee_end = type_arguments.as_ref().map_or(self.prev_token_end, |t| t.span.start);
+            let callee_text = self.source_text[rhs_start as usize..callee_end as usize].trim_end();
             let error =
                 diagnostics::invalid_new_optional_chain(callee_text, self.cur_token().span());
             return self.fatal_error(error);

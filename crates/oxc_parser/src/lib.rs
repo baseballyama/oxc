@@ -1736,10 +1736,15 @@ mod test {
             ("new (a)?.b;", "(a)", 7),
             ("new a!?.b;", "a!", 6),
             ("new a<T>?.b;", "a", 8),
+            ("new (a) <T>?.b;", "(a)", 11),
         ];
-        for (text, callee, at) in cases {
+        let options = ParseOptions { preserve_parens: false, ..ParseOptions::default() };
+        for ((text, callee, at), options) in
+            cases.into_iter().flat_map(|case| [(case, ParseOptions::default()), (case, options)])
+        {
             let allocator = Allocator::default();
-            let ret = Source::from_str(text, SourceType::ts(), &allocator).parse();
+            let ret =
+                Source::from_str(text, SourceType::ts(), &allocator).parse_with_options(options);
             let error = &ret.diagnostics[0];
             assert_eq!(error.code.number.as_deref(), Some("1209"), "{text}");
             let expected = format!(

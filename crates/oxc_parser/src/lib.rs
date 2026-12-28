@@ -1729,6 +1729,28 @@ mod test {
     }
 
     #[test]
+    fn an_optional_chain_after_new_names_the_callee_to_call() {
+        let cases = [
+            ("new a?.b;", "a", 5),
+            ("new a.b?.c`d`;", "a.b", 7),
+            ("new (a)?.b;", "(a)", 7),
+            ("new a!?.b;", "a!", 6),
+            ("new a<T>?.b;", "a", 8),
+        ];
+        for (text, callee, at) in cases {
+            let allocator = Allocator::default();
+            let ret = Source::from_str(text, SourceType::ts(), &allocator).parse();
+            let error = &ret.diagnostics[0];
+            assert_eq!(error.code.number.as_deref(), Some("1209"), "{text}");
+            let expected = format!(
+                "Invalid optional chain from new expression. Did you mean to call '{callee}()'?"
+            );
+            assert_eq!(error.message, expected, "{text}");
+            assert_eq!(error.labels[0].offset(), at, "{text}");
+        }
+    }
+
+    #[test]
     fn an_extra_dynamic_import_argument_is_labelled_where_it_starts() {
         let allocator = Allocator::default();
         let ret = Source::from_str("import(a, b, c);", SourceType::mjs(), &allocator).parse();

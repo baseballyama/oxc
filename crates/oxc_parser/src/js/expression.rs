@@ -1177,7 +1177,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         };
 
         if self.at(Kind::QuestionDot) {
-            let error = diagnostics::invalid_new_optional_chain(self.cur_token().span());
+            let callee_text = callee.span().source_text(self.source_text);
+            let error =
+                diagnostics::invalid_new_optional_chain(callee_text, self.cur_token().span());
             return self.fatal_error(error);
         }
 

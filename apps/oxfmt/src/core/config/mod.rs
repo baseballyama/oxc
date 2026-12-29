@@ -48,7 +48,9 @@ fn relative_path<'a>(base_dir: Option<&Path>, path: &'a Path) -> Cow<'a, str> {
 }
 
 pub fn config_discovery() -> ConfigDiscovery {
-    if cfg!(feature = "napi") && vp_version().is_some() {
+    // Only a JavaScript runtime can evaluate a `vite.config.*`.
+    let evaluates = cfg!(any(feature = "napi", feature = "host_config_loader"));
+    if evaluates && vp_version().is_some() {
         ConfigDiscovery::vite_plus()
     } else {
         ConfigDiscovery::oxfmt()
@@ -204,6 +206,8 @@ impl ConfigLoader {
 #[cfg(not(feature = "napi"))]
 impl ConfigLoader {
     /// JS/TS config files need the Node.js CLI or a host loader.
+    ///
+    /// Returns `Ok(None)` when the host returns `null` (Vite+ `.fmt` missing).
     fn load_js_config(&self, path: &Path) -> Result<Option<Value>, String> {
         let Some(loader) = self.hosts.config_loader() else {
             return Err(format!(
@@ -211,12 +215,14 @@ impl ConfigLoader {
                 path.display()
             ));
         };
-        loader.load(path).map(Some).map_err(|err| {
+        let value = loader.load(path).map_err(|err| {
             format!(
                 "{}\n{err}\nEnsure the file has a valid default export of a JSON-serializable configuration object.",
                 path.display()
             )
-        })
+        })?;
+
+        Ok(if value.is_null() { None } else { Some(value) })
     }
 }
 

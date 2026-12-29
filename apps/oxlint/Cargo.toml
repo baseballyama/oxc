@@ -86,6 +86,9 @@ default = ["napi"]
 napi = ["dep:napi", "dep:napi-derive", "dep:oxc_napi", "lsp"]
 # The language server, which an embedding program can leave out.
 lsp = ["dep:oxc_language_server", "dep:tokio", "dep:tower-lsp-server"]
+# The embedding program always loads JavaScript and TypeScript configurations, with
+# `CliRunner::with_host_config_loader`, so a build without `napi` reads `vite.config.*` in Vite+ mode.
+host_config_loader = []
 allocator = ["dep:mimalloc-safe"]
 # For use in NAPI tests.
 # - Enables test reporter.

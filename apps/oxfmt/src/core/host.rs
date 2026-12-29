@@ -54,7 +54,8 @@ pub trait HostTailwindSorter: Send + Sync {
 
 /// Evaluates a JavaScript or TypeScript configuration file, as oxfmt's Node.js CLI does.
 pub trait HostConfigLoader: Send + Sync {
-    /// `path` is absolute. The result is the file's default export, a plain object.
+    /// `path` is absolute. The result is the configuration the file exports: its default export, a
+    /// plain object, or a `vite.config`'s `fmt`, with `null` when it has none.
     ///
     /// # Errors
     /// A message ready to print: oxfmt reports the configuration as invalid.

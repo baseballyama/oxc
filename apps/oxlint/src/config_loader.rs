@@ -26,7 +26,9 @@ const NODE_MODULES_DIR: &str = "node_modules";
 use crate::js_config::{self, JsConfigResult};
 
 pub fn config_discovery() -> ConfigDiscovery {
-    if cfg!(feature = "napi") && vp_version().is_some() {
+    // Only a JavaScript runtime can evaluate a `vite.config.*`.
+    let evaluates = cfg!(any(feature = "napi", feature = "host_config_loader"));
+    if evaluates && vp_version().is_some() {
         ConfigDiscovery::vite_plus()
     } else {
         ConfigDiscovery::oxlint()

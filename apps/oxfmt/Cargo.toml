@@ -97,5 +97,8 @@ napi = [
   "dep:tokio",
   "dep:tower-lsp-server",
 ]
+# The embedding program always loads JavaScript and TypeScript configurations, with
+# `HostFormatters::with_config_loader`, so a build without `napi` reads `vite.config.*` in Vite+ mode.
+host_config_loader = []
 allocator = ["dep:mimalloc-safe"]
 detect_code_removal = ["oxc_formatter/detect_code_removal"]

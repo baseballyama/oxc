@@ -145,6 +145,40 @@ fn a_second_program_and_a_hoisted_name_in_a_host_scope() {
     assert_eq!(reference.symbol_id(), Some(snippet.symbol_id()));
 }
 
+/// `{#snippet row(cell = super.cell)}{/snippet}`, whose parameters no function node holds.
+struct Snippet<'a> {
+    parameters: &'a FormalParameters<'a>,
+    scope_id: Cell<Option<ScopeId>>,
+}
+
+impl<'a> Host<'a> for Snippet<'a> {
+    fn visit(&self, visitor: &mut HostVisitor<'_, 'a>) {
+        visitor.enter_scope(ScopeFlags::Function, &self.scope_id);
+        visitor.visit_formal_parameters(self.parameters);
+        visitor.leave_scope();
+    }
+}
+
+#[test]
+fn super_is_illegal_in_a_host_function_scope() {
+    let cases = [
+        ("(cell = super.cell) => 0", 1),
+        ("(cell = () => super.cell) => 0", 1),
+        ("(cell = { read() { return super.cell; } }) => 0", 0),
+    ];
+    for (source, errors) in cases {
+        let allocator = Allocator::default();
+        let program = program(&allocator, "");
+        let snippet = Snippet {
+            parameters: allocator.alloc(parameters(&allocator, source)),
+            scope_id: Cell::new(None),
+        };
+        let built =
+            SemanticBuilder::new().with_check_syntax_error(true).build_with_host(program, &snippet);
+        assert_eq!(built.diagnostics.len(), errors, "{source}");
+    }
+}
+
 /// `<script lang="ts" generics="T extends Item = Default">`, whose names the script reads.
 struct Generics<'a> {
     parameters: &'a oxc_ast::ast::TSTypeParameterDeclaration<'a>,

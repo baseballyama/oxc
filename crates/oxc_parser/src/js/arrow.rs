@@ -580,6 +580,34 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             }
             (None, params)
         };
+        self.arrow_head(start, type_parameters, params)
+    }
+
+    /// The binding pattern at the current token and its type annotation, as the one parameter of
+    /// an arrow function without a body.
+    pub(crate) fn parse_binding_pattern_part(&mut self) -> Expression<'a> {
+        let start = self.cur_start();
+        let (pattern, type_annotation) = self.parse_binding_pattern_with_type_annotation();
+        let span = self.end_span(start);
+        let mut parameter = FormalParameter::new_plain(span, pattern, self);
+        parameter.type_annotation = type_annotation;
+        let params = FormalParameters::boxed(
+            span,
+            FormalParameterKind::ArrowFormalParameters,
+            [parameter],
+            None,
+            self,
+        );
+        self.arrow_head(start, None, params)
+    }
+
+    /// An arrow function from `start` with no body.
+    fn arrow_head(
+        &self,
+        start: u32,
+        type_parameters: Option<ArenaBox<'a, TSTypeParameterDeclaration<'a>>>,
+        params: ArenaBox<'a, FormalParameters<'a>>,
+    ) -> Expression<'a> {
         let span = self.end_span(start);
         let body = FunctionBody::boxed(
             Span::empty(span.end),

@@ -41,6 +41,52 @@ pub struct CodegenOptions {
     /// Default is `true`.
     pub escape_script_close_tag: bool,
 
+    /// Print a numeric or BigInt literal as it is written in the source, and one without source
+    /// text as `Number.prototype.toString` gives it, as Babel and esrap do, instead of the shortest
+    /// form of its value (`0x10` and `1000`, not `16` and `1e3`).
+    ///
+    /// Default is `false`.
+    pub numbers_as_written: bool,
+
+    /// Print a directive as it is written in the source, quotes included, as esrap and
+    /// TypeScript's emit do, instead of in the quote the printer prefers. A directive without
+    /// source text prints as before.
+    ///
+    /// Default is `false`.
+    pub directives_as_written: bool,
+
+    /// Print each parenthesized expression the tree holds with its parentheses, as TypeScript's
+    /// emit keeps them, instead of only those the precedence of its operands needs. The tree has
+    /// them when it is parsed with `preserve_parens`. A string expression statement keeps its form,
+    /// bare or in parentheses.
+    ///
+    /// Default is `false`.
+    pub parentheses_as_written: bool,
+
+    /// Place parentheses as esrap does, by its precedence table and not by the source: an operand
+    /// of a member expression, a call, a tag or a superclass that the table ranks below calls
+    /// prints in parentheses (`("a").length`, `(function () {})()`, `({}).x`), as does a unary or
+    /// update expression that `await` applies to (`await (-x)`) and every sequence. A statement or
+    /// arrow body that would open with `{`, `function` or `class` prints all in parentheses. The
+    /// source's parentheses around a function (`pife`) do not print. A destructuring assignment
+    /// target named as its key prints shorthand (`{ a = 1 } = o`), as esrap prints it.
+    ///
+    /// Default is `false`.
+    pub esrap_precedence: bool,
+
+    /// Print a space between a tagged template's tag and its template, as TypeScript's emit does.
+    ///
+    /// Default is `false`.
+    pub space_before_template: bool,
+
+    /// Map the source the way esrap does: only where a printed node starts or ends. A line no
+    /// mapping reaches stays uncovered, a generated `if` maps its test, the `}` of a generated
+    /// block maps where the last statement in it ends, and an expression maps its start at the
+    /// first token it prints, past whitespace, comments and a parenthesis that wraps it.
+    ///
+    /// Default is `false`.
+    pub source_map_nodes_only: bool,
+
     /// Print comments?
     ///
     /// Default is [CommentOptions::default].
@@ -76,6 +122,12 @@ impl Default for CodegenOptions {
             minify: false,
             ascii_only: false,
             escape_script_close_tag: true,
+            numbers_as_written: false,
+            directives_as_written: false,
+            parentheses_as_written: false,
+            esrap_precedence: false,
+            space_before_template: false,
+            source_map_nodes_only: false,
             comments: CommentOptions::default(),
             source_map_path: None,
             indent_char: IndentChar::default(),
@@ -93,6 +145,12 @@ impl CodegenOptions {
             minify: true,
             ascii_only: false,
             escape_script_close_tag: true,
+            numbers_as_written: false,
+            directives_as_written: false,
+            parentheses_as_written: false,
+            esrap_precedence: false,
+            space_before_template: false,
+            source_map_nodes_only: false,
             comments: CommentOptions::disabled(),
             source_map_path: None,
             indent_char: IndentChar::default(),

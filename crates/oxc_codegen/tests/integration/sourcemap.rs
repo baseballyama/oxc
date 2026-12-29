@@ -556,6 +556,83 @@ fn removed_paren_maps_to_inner_token() {
     assert_eq!((at_start[0].src.line, at_start[0].src.col), (0, 17), "`c` maps to the source `c`");
 }
 
+/// The tokens of `source_text` printed after `edit` changes the expression of its first
+/// statement, which must be `x = ...;`, with [`CodegenOptions::source_map_nodes_only`] as given.
+fn edited_tokens(
+    source_text: &str,
+    nodes_only: bool,
+    edit: impl FnOnce(&mut Expression),
+) -> Vec<Mapping> {
+    let allocator = Allocator::default();
+    let ret = Source::from_str(source_text, SourceType::mjs(), &allocator).parse();
+    assert!(ret.diagnostics.is_empty(), "parse errors: {:?}", ret.diagnostics);
+    let mut program = ret.program;
+    let Statement::ExpressionStatement(statement) = &mut program.body[0] else {
+        unreachable!("the first statement is an expression")
+    };
+    let Expression::AssignmentExpression(assignment) = &mut statement.expression else {
+        unreachable!("the expression is an assignment")
+    };
+    edit(&mut assignment.right);
+    Codegen::new()
+        .with_options(CodegenOptions { source_map_nodes_only: nodes_only, ..default_options() })
+        .build(&program)
+        .map
+        .expect("sourcemap should be generated")
+        .get_tokens()
+        .map(|token| Mapping {
+            dst: pos(token.get_dst_line(), token.get_dst_col()),
+            src: pos(token.get_src_line(), token.get_src_col()),
+        })
+        .collect()
+}
+
+fn unlocate_identifier(expression: &mut Expression) {
+    let Expression::Identifier(identifier) = expression else { unreachable!("an identifier") };
+    identifier.span = Span::default();
+}
+
+// A node maps its start at its first printed token, even when that token has no position.
+#[test]
+fn a_node_maps_its_start_at_a_first_token_without_one() {
+    let tokens = edited_tokens("x = foo(bar);", true, |e| {
+        let Expression::CallExpression(call) = e else { unreachable!("a call") };
+        unlocate_identifier(&mut call.callee);
+    });
+    assert!(has_mapping(&tokens, pos(0, 4), pos(0, 4)), "the call maps at `foo`");
+}
+
+// A start waiting for its token passes over the parenthesis that wraps the node.
+#[test]
+fn a_node_start_passes_over_its_wrapping_parenthesis() {
+    let tokens = edited_tokens("x = (a || b) && c;", true, |e| {
+        let Expression::LogicalExpression(and) = e else { unreachable!("`&&`") };
+        let Expression::ParenthesizedExpression(parenthesized) = &mut and.left else {
+            unreachable!("`(a || b)`")
+        };
+        let Expression::LogicalExpression(or) = &mut parenthesized.expression else {
+            unreachable!("`||`")
+        };
+        unlocate_identifier(&mut or.left);
+    });
+    assert!(has_mapping(&tokens, pos(0, 5), pos(0, 5)), "`a || b` maps at `a`");
+    assert!(!has_mapping(&tokens, pos(0, 5), pos(0, 4)), "not at the parenthesis");
+}
+
+// A unary operator maps the position after it, at its operand.
+#[test]
+fn a_unary_operator_maps_its_operand_position() {
+    let unlocate_operand = |e: &mut Expression| {
+        let Expression::UnaryExpression(unary) = e else { unreachable!("a unary") };
+        unlocate_identifier(&mut unary.argument);
+    };
+    let tokens = edited_tokens("x = -foo;", true, unlocate_operand);
+    assert!(has_mapping(&tokens, pos(0, 5), pos(0, 5)), "the operand maps after `-`");
+    // Only the option maps as esrap does.
+    let tokens = edited_tokens("x = -foo;", false, unlocate_operand);
+    assert!(!has_mapping(&tokens, pos(0, 5), pos(0, 5)), "no mapping after `-` by default");
+}
+
 #[test]
 #[cfg(all(not(target_endian = "big"), target_pointer_width = "64"))] // we run big endian tests on docker that does not have node installed; skip 32-bit as well
 fn stacktrace_is_correct() {
@@ -949,4 +1026,77 @@ fn unmapped_output_lines_are_not_covered() {
         resolve_line_ends(&output.code, &map),
         [Some((0, 0)), Some((0, 15)), None, Some((1, 6))]
     );
+}
+
+/// `source_map_nodes_only` maps where printed nodes start or end, as esrap does: a generated
+/// `if` maps its test, a generated block's `}` maps, a line no mapping reaches stays uncovered,
+/// and a call with a generated callee maps nothing at its start.
+#[test]
+fn nodes_only_maps_as_esrap() {
+    let source = "if (first) { body(); } else { other(); }\nlet s = `a\nb`;\ncallee();\n";
+    for nodes_only in [false, true] {
+        let allocator = Allocator::default();
+        let mut program = Source::from_str(source, SourceType::mjs(), &allocator).parse().program;
+        let Statement::IfStatement(statement) = &mut program.body[0] else { unreachable!() };
+        statement.span = Span::default();
+        let Statement::BlockStatement(block) = &mut statement.consequent else { unreachable!() };
+        block.span = Span::default();
+        let Statement::ExpressionStatement(call) = &mut program.body[2] else { unreachable!() };
+        let Expression::CallExpression(call) = &mut call.expression else { unreachable!() };
+        let Expression::Identifier(callee) = &mut call.callee else { unreachable!() };
+        callee.span = Span::default();
+        let output = Codegen::new()
+            .with_options(CodegenOptions { source_map_nodes_only: nodes_only, ..default_options() })
+            .build(&program);
+        let map = output.map.unwrap();
+        let code = &output.code;
+        let at = |needle: &str| is_mapped_at(code, &map, code.find(needle).unwrap());
+        assert_eq!(at("first"), nodes_only, "the test of a generated `if`\n{code}");
+        let tokens: Vec<_> =
+            map.get_tokens().map(|token| (token.get_dst_line(), token.get_dst_col())).collect();
+        let line_of = |needle: &str| {
+            let offset = code.find(needle).unwrap();
+            u32::try_from(code[..offset].bytes().filter(|&byte| byte == b'\n').count()).unwrap()
+        };
+        let unmapped_close = map.get_tokens().any(|token| {
+            (token.get_dst_line(), token.get_dst_col()) == (line_of("}"), 0)
+                && token.get_source_id().is_none()
+        });
+        assert_eq!(unmapped_close, !nodes_only, "the `}}` of a generated block\n{code}");
+        let unmapped_else = map.get_tokens().any(|token| {
+            token.get_dst_line() == line_of("else") && token.get_source_id().is_none()
+        });
+        assert_eq!(unmapped_else, !nodes_only, "the `else` of a generated `if`\n{code}");
+        assert_eq!(
+            tokens.contains(&(line_of("b`"), 0)),
+            !nodes_only,
+            "the template's second line\n{code}"
+        );
+        // Both map the call there: upstream for a stack trace, esrap as the call's start.
+        assert!(
+            tokens.contains(&(line_of("callee"), 0)),
+            "the start of a call with a generated callee\n{code}"
+        );
+    }
+}
+
+// A string statement printed bare as a moved directive maps its string, as any string does.
+#[test]
+fn a_directive_statement_maps_its_string() {
+    let allocator = Allocator::default();
+    let ret = Source::from_str("foo();\n'x';\n", SourceType::mjs(), &allocator).parse();
+    let is_directive: &dyn for<'x> Fn(&oxc_ast::ast::ExpressionStatement<'x>) -> bool = &|_| true;
+    let tokens: Vec<_> = Codegen::new()
+        .with_options(CodegenOptions { source_map_nodes_only: true, ..default_options() })
+        .with_directive_statements(is_directive)
+        .build(&ret.program)
+        .map
+        .expect("sourcemap should be generated")
+        .get_tokens()
+        .map(|token| Mapping {
+            dst: pos(token.get_dst_line(), token.get_dst_col()),
+            src: pos(token.get_src_line(), token.get_src_col()),
+        })
+        .collect();
+    assert!(has_mapping(&tokens, pos(1, 0), pos(1, 0)), "the directive maps at its string");
 }

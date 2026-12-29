@@ -12,7 +12,7 @@ use oxc_data_structures::{code_buffer::CodeBuffer, stack::Stack};
 use oxc_ecmascript::with_number_literal;
 use oxc_index::IndexVec;
 use oxc_semantic::Scoping;
-use oxc_span::{SourceType, Span};
+use oxc_span::{GetSpan, SourceType, Span};
 use oxc_str::CompactStr;
 use oxc_syntax::{
     class::ClassId,
@@ -26,7 +26,9 @@ use rustc_hash::FxHashMap;
 mod binary_expr_visitor;
 mod cjs_module_lexer;
 mod comment;
+mod comment_hook;
 mod context;
+mod esrap;
 mod r#gen;
 mod operator;
 mod options;
@@ -41,6 +43,7 @@ use operator::Operator;
 use sourcemap_builder::SourcemapBuilder;
 use str::{Quote, cold_branch, is_script_close_tag};
 
+pub use comment_hook::{CommentHook, CommentWriter};
 pub use context::Context;
 use r#gen::GenStatement;
 pub use r#gen::{Gen, GenExpr};
@@ -174,6 +177,44 @@ pub struct Codegen<'a> {
 
     #[cfg(feature = "sourcemap")]
     sourcemap_builder: Option<SourcemapBuilder<'a>>,
+
+    /// Statements that print as other statements, see [`Codegen::with_statement_expansion`].
+    statement_expansion: Option<StatementExpansion<'a>>,
+
+    /// String statements that were directives, see [`Codegen::with_directive_statements`].
+    directive_statements: Option<DirectiveStatements<'a>>,
+
+    /// The host that places comments, see [`Codegen::with_comment_hook`].
+    pub(crate) comment_hook: Option<Box<dyn CommentHook + 'a>>,
+    /// Where the hook's next comment starts, as it last said; `None` without a hook.
+    pub(crate) hook_next: Option<u32>,
+    /// The expression whose comments go inside the parentheses it is about to print.
+    pub(crate) hook_pending: Option<Span>,
+    /// A line break the hook asked for, written where the next line starts.
+    pub(crate) line_due: bool,
+    /// The statement being printed keeps its line open for a comment the hook writes after it, so
+    /// its line breaks are written where the next line starts.
+    pub(crate) hold_line: bool,
+    /// Where the printer indented a line that the hook ended, before the node that follows.
+    pub(crate) hook_indented_at: usize,
+}
+
+/// Given a statement, what to print in its place, or `None` to print it. It lives as long as the
+/// statement does, which keeps [`Codegen`] covariant.
+pub type StatementExpansion<'a> =
+    &'a (dyn for<'s, 'x> Fn(&'s Statement<'x>) -> Option<Expansion<'s>> + 'a);
+
+/// Given a string expression statement, whether it was a directive where the host read it.
+pub type DirectiveStatements<'a> = &'a (dyn for<'x> Fn(&ExpressionStatement<'x>) -> bool + 'a);
+
+/// What [`Codegen::with_statement_expansion`] prints in place of a statement.
+#[derive(Clone, Copy)]
+pub enum Expansion<'s> {
+    /// Statements, printed as if they stood in the statement's list.
+    Statements(&'s [Statement<'s>]),
+    /// Text these options print for statements at the top level, written as it is. Only a
+    /// statement at the top level may expand to text.
+    Text(&'s str),
 }
 
 /// A line break before the first token after `return`, `throw` or `yield` requires parentheses.
@@ -272,6 +313,14 @@ impl<'a> Codegen<'a> {
             no_inline_comments: FxHashMap::default(),
             #[cfg(feature = "sourcemap")]
             sourcemap_builder: None,
+            statement_expansion: None,
+            directive_statements: None,
+            comment_hook: None,
+            hook_pending: None,
+            hook_next: None,
+            line_due: false,
+            hold_line: false,
+            hook_indented_at: usize::MAX,
         }
     }
 
@@ -322,6 +371,35 @@ impl<'a> Codegen<'a> {
         self
     }
 
+    /// Prints what `expand` returns in place of a statement: statements as if they stood in its
+    /// list, so a constant tree in another arena is printed without a copy, or text printed once
+    /// before. They print as they are: a string literal statement first in a list is not
+    /// parenthesized.
+    #[must_use]
+    pub fn with_statement_expansion(mut self, expand: StatementExpansion<'a>) -> Self {
+        self.statement_expansion = Some(expand);
+        self
+    }
+
+    /// Prints a string expression statement that `is_directive` accepts bare, as esrap prints a
+    /// statement it read as a directive wherever it moved. Any other string statement prints in
+    /// parentheses, so that it does not read as a directive.
+    #[must_use]
+    pub fn with_directive_statements(mut self, is_directive: DirectiveStatements<'a>) -> Self {
+        self.directive_statements = Some(is_directive);
+        self
+    }
+
+    /// Lets `hook` place comments: the printer reports where it is, and the hook writes its own
+    /// comments there. Turn the printer's own comments off with [`CommentOptions::disabled`] so
+    /// that a comment is not written twice.
+    #[must_use]
+    pub fn with_comment_hook(mut self, hook: Box<dyn CommentHook + 'a>) -> Self {
+        self.hook_next = hook.next_comment();
+        self.comment_hook = Some(hook);
+        self
+    }
+
     /// Set private member name mappings for mangling.
     ///
     /// This allows renaming of private class members like `#field` -> `#a`.
@@ -348,10 +426,21 @@ impl<'a> Codegen<'a> {
         self.code.reserve(program.source_text.len() + comment_spacing);
         #[cfg(feature = "sourcemap")]
         if let Some(path) = &self.options.source_map_path {
-            self.sourcemap_builder = Some(SourcemapBuilder::new(path, program.source_text));
+            let mut builder = SourcemapBuilder::new(path, program.source_text);
+            if self.options.source_map_nodes_only {
+                builder.leave_lines_uncovered();
+            }
+            self.sourcemap_builder = Some(builder);
         }
         program.print(&mut self, Context::default());
+        if self.line_due {
+            self.end_line();
+        }
         let legal_comments = self.handle_eof_linked_or_external_comments(program);
+        #[cfg(feature = "sourcemap")]
+        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut() {
+            sourcemap_builder.flush_pending(self.code.as_bytes());
+        }
         let code = self.code.into_string();
         #[cfg(feature = "sourcemap")]
         let map = self.sourcemap_builder.map(|mut builder| {
@@ -768,9 +857,18 @@ impl<'a> Codegen<'a> {
 
     #[inline]
     fn print_soft_newline(&mut self) {
-        if !self.options.minify {
-            self.print_ascii_byte(b'\n');
+        if self.options.minify {
+            return;
         }
+        if self.hold_line {
+            if self.line_due {
+                self.print_ascii_byte(b'\n');
+            }
+            self.line_due = true;
+            return;
+        }
+        self.line_due = false;
+        self.print_ascii_byte(b'\n');
     }
 
     #[inline]
@@ -885,20 +983,55 @@ impl<'a> Codegen<'a> {
         self.restricted_argument = RestrictedArgument::Wrapped;
     }
 
+    /// Whether a [`CommentHook`] places the comments.
+    #[inline]
+    fn has_comment_hook(&self) -> bool {
+        self.comment_hook.is_some()
+    }
+
+    /// Whether each expression goes through [`GenExpr::print_expr`], which reports where it starts
+    /// to a [`CommentHook`] and to a source map of nodes only.
+    #[inline]
+    fn reports_starts(&self) -> bool {
+        self.options.source_map_nodes_only || self.has_comment_hook()
+    }
+
+    /// Whether a function the source wrapped in parentheses (`pife`) prints them itself: not when
+    /// the tree's own parentheses print, nor when esrap's table decides every pair.
+    #[inline]
+    fn wraps_pife(&self, pife: bool) -> bool {
+        pife && !self.options.parentheses_as_written && !self.options.esrap_precedence
+    }
+
     #[inline]
     fn wrap<F: FnOnce(&mut Self)>(&mut self, wrap: bool, f: F) {
         if wrap {
-            self.print_ascii_byte(b'(');
+            self.print_wrapping_parenthesis();
         }
+        self.hook_open();
         f(self);
         if wrap {
             self.print_ascii_byte(b')');
         }
     }
 
+    /// The `(` that wraps an expression, which the starts of the nodes it wraps map past.
+    fn print_wrapping_parenthesis(&mut self) {
+        self.print_ascii_byte(b'(');
+        #[cfg(feature = "sourcemap")]
+        if let Some(sourcemap_builder) = self.sourcemap_builder.as_mut() {
+            sourcemap_builder.skip_pending(self.code.as_bytes());
+        }
+    }
+
     #[inline]
     fn print_indent(&mut self) {
         if self.options.minify {
+            return;
+        }
+        if self.line_due {
+            self.end_line();
+        } else if self.code.len() == self.hook_indented_at {
             return;
         }
         if self.consume_pending_indent_space() {
@@ -932,8 +1065,8 @@ impl<'a> Codegen<'a> {
 
     #[inline]
     fn print_statement_newline(&mut self) {
-        if !self.options.minify && self.last_byte() != Some(b'\n') {
-            self.print_hard_newline();
+        if !self.options.minify && (self.line_due || self.last_byte() != Some(b'\n')) {
+            self.print_soft_newline();
         }
     }
 
@@ -1027,15 +1160,17 @@ impl<'a> Codegen<'a> {
                 // identifier char (e.g. `else`), so `else{...}`/`else++x`/`else[0]` stay
                 // tight while `else x` keeps its space.
                 self.print_next_indent_as_space = true;
-                stmt.gen_statement(self, ctx);
+                stmt.print_statement(self, ctx);
             }
         }
     }
 
     fn print_block_statement(&mut self, stmt: &BlockStatement<'_>, ctx: Context) {
         self.print_inline_leading_comments(stmt.node_id());
-        self.print_braced_body(stmt.node_id(), stmt.span, stmt.body.is_empty(), |p| {
-            p.print_stmts(&stmt.body, ctx);
+        let empty = stmt.body.is_empty() && !self.hook_holds(stmt.span);
+        self.print_braced_body(stmt.node_id(), stmt.span, empty, |p| {
+            p.hook_body(stmt.span);
+            p.print_listed_stmts(&stmt.body, stmt.span, None, ctx);
         });
         self.needs_semicolon = false;
     }
@@ -1047,55 +1182,57 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    /// Print `stmts` of `owner`, the block, function body, program or static block that holds
+    /// them, which a [`CommentHook`] hears about; `before` is the span of what printed before
+    /// `stmts` in it.
+    fn print_listed_stmts(
+        &mut self,
+        stmts: &[Statement<'_>],
+        owner: Span,
+        before: Option<Span>,
+        ctx: Context,
+    ) {
+        if !self.has_comment_hook() {
+            self.print_stmts(stmts, ctx);
+            return;
+        }
+        for (i, stmt) in stmts.iter().enumerate() {
+            self.print_semicolon_if_needed();
+            if matches!(stmt, Statement::EmptyStatement(_)) {
+                stmt.print(self, ctx);
+            } else {
+                let next = stmts.get(i + 1).map(GetSpan::span);
+                self.print_listed(stmt.span(), next, owner, |p| stmt.print(p, ctx));
+            }
+        }
+        self.hook_until(stmts.last().map(GetSpan::span).or(before), Self::end_of(owner), true);
+    }
+
+    /// Whether [`Codegen::with_directive_statements`] says `stmt` was a directive.
+    pub(crate) fn is_directive(&self, stmt: &ExpressionStatement<'_>) -> bool {
+        self.directive_statements.is_some_and(|is_directive| is_directive(stmt))
+    }
+
+    /// What [`Codegen::with_statement_expansion`] prints in place of `stmt`.
+    pub(crate) fn expansion_of<'s>(&self, stmt: &'s Statement<'_>) -> Option<Expansion<'s>> {
+        self.statement_expansion.and_then(|expand| expand(stmt))
+    }
+
+    /// Print `directives` and `stmts`, the body of `owner`: a program or function body.
     fn print_directives_and_statements(
         &mut self,
         directives: &[Directive<'_>],
         stmts: &[Statement<'_>],
+        owner: Span,
         ctx: Context,
     ) {
-        for directive in directives {
-            directive.print(self, ctx);
+        self.hook_body(owner);
+        for (i, directive) in directives.iter().enumerate() {
+            let next = directives.get(i + 1).map(GetSpan::span);
+            let next = next.or(stmts.first().map(GetSpan::span));
+            self.print_listed(directive.span, next, owner, |p| directive.print(p, ctx));
         }
-
-        let Some((first, rest)) = stmts.split_first() else {
-            return;
-        };
-
-        // If first statement is a string literal, wrap it in parentheses, to prevent it being parsed as a directive.
-        // Only a parenthesized string expression can reach here (a bare one would have been parsed as a directive),
-        // so the parentheses have to be printed back.
-        //
-        // Need to do this regardless of whether or any real directives precede it or not.
-        // Parentheses must be retained for any of:
-        // * `("use strict");`
-        // * `"use asm"; ("use strict");`
-        // * `"use server"; "use asm"; ("use strict");`
-        //
-        // The same hazard exists in minify mode.
-        // Usually strings are printed as template literals, which are not parsed as directives.
-        // But if the string contains a backtick or `${`, it's printed with `"` or `'` quotes,
-        // which *would* be re-parsed as a directive.
-        // So in minify mode, force a template literal unless comments need the parentheses.
-        // In almost all cases, this is shorter than wrapping in parentheses.
-        if let Statement::ExpressionStatement(stmt) = first
-            && let expr = stmt.expression.without_parentheses()
-            && let Expression::StringLiteral(string) = expr
-        {
-            // Mirror `ExpressionStatement`'s printer, which this path stands in for
-            self.print_leading_comments(stmt.node_id());
-            if self.indent > 0 || self.print_next_indent_as_space {
-                self.print_indent();
-                self.add_source_mapping(stmt.span);
-            }
-            self.print_non_directive_string(&stmt.expression, string);
-            self.print_semicolon_after_statement();
-            self.print_statement_trailing_comments(stmt.node_id());
-            self.print_statement_newline();
-        } else {
-            first.print(self, ctx);
-        }
-
-        self.print_stmts(rest, ctx);
+        self.print_listed_stmts(stmts, owner, directives.last().map(|d| d.span), ctx);
     }
 
     fn print_non_directive_string(
@@ -1135,6 +1272,23 @@ impl<'a> Codegen<'a> {
         self.print_inline_trailing_comments(expr.node_id());
     }
 
+    /// Prints a statement or class member at `span` of a list that `owner` holds, then reports its
+    /// end. While the hook has comments left, the statement's line stays open until the hook has
+    /// written what trails it, so the line ends after that.
+    fn print_listed(
+        &mut self,
+        span: Span,
+        next: Option<Span>,
+        owner: Span,
+        print: impl FnOnce(&mut Self),
+    ) {
+        let held = self.hold_line;
+        self.hold_line = held || self.hook_next.is_some();
+        print(self);
+        self.hold_line = held;
+        self.hook_after_statement(span, next, owner);
+    }
+
     #[inline]
     fn print_list<T: Gen>(&mut self, items: &[T], ctx: Context) {
         let Some((first, rest)) = items.split_first() else {
@@ -1158,6 +1312,100 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    /// [`Codegen::print_list`] for a list that ends at `until`, which a [`CommentHook`] hears
+    /// about after each item; [`Codegen::hook_list_end`] finishes it.
+    fn print_list_until<T: Gen>(&mut self, items: &[T], until: Option<u32>, ctx: Context) {
+        let Some((first, rest)) = items.split_first() else {
+            return;
+        };
+        first.print(self, ctx);
+        let mut prev = first.span();
+        for item in rest {
+            self.print_comma();
+            self.hook_after_item(prev, Some(item.span()), until, false);
+            self.print_soft_space();
+            item.print(self, ctx);
+            prev = item.span();
+        }
+    }
+
+    /// esrap's `sequence`: `items` then `rest`, of a list that ends at `until`, each on its own
+    /// line when the hook's comments break the list, or else after `pad` and a space between
+    /// them. The caller writes the brackets.
+    fn print_sequence<T: Gen, R: Gen>(
+        &mut self,
+        items: &[T],
+        rest: Option<&R>,
+        until: Option<u32>,
+        pad: bool,
+        ctx: Context,
+    ) {
+        let spans = items.iter().map(GetSpan::span).chain(rest.map(GetSpan::span));
+        let broken = self.hook_breaks(spans, until, false);
+        if broken {
+            self.indent();
+        }
+        let mut last = None;
+        self.print_sequence_items(items, &mut last, until, broken, pad, ctx);
+        if let Some(rest) = rest {
+            self.print_sequence_item(rest, &mut last, until, broken, pad, ctx);
+        }
+        self.hook_list_end(last, until, broken);
+        if broken {
+            self.dedent();
+            self.print_soft_newline();
+            self.print_indent();
+        } else if pad {
+            self.print_soft_space();
+        }
+    }
+
+    fn print_sequence_items<T: Gen>(
+        &mut self,
+        items: &[T],
+        last: &mut Option<Span>,
+        until: Option<u32>,
+        broken: bool,
+        pad: bool,
+        ctx: Context,
+    ) {
+        for item in items {
+            self.print_sequence_item(item, last, until, broken, pad, ctx);
+        }
+    }
+
+    fn print_sequence_item(
+        &mut self,
+        item: &impl Gen,
+        last: &mut Option<Span>,
+        until: Option<u32>,
+        broken: bool,
+        pad: bool,
+        ctx: Context,
+    ) {
+        if let Some(prev) = *last {
+            self.print_comma();
+            self.hook_after_item(prev, Some(item.span()), until, broken);
+        }
+        if broken {
+            self.print_soft_newline();
+            self.print_indent();
+        } else if last.is_some() || pad {
+            self.print_soft_space();
+        }
+        item.print(self, ctx);
+        *last = Some(item.span());
+    }
+
+    /// The end of a list printed with [`Codegen::print_list_until`] whose last item is `last`;
+    /// `broken` is whether it puts each item on its own line.
+    fn hook_list_end(&mut self, last: Option<Span>, until: Option<u32>, broken: bool) {
+        if let Some(last) = last {
+            self.hook_after_item(last, None, until, broken);
+        }
+        self.hook_until(last, until, broken);
+    }
+
     #[inline]
     fn print_member_object(&mut self, object: &Expression<'_>, ctx: Context) {
         self.print_chain_operand(object, ctx.intersection(Context::FORBID_CALL));
@@ -1167,12 +1415,17 @@ impl<'a> Codegen<'a> {
     // there is no need to check for trailing comments again after printing it.
     #[inline]
     fn print_chain_operand(&mut self, expr: &Expression<'_>, ctx: Context) {
+        if self.options.esrap_precedence && esrap::wraps_access_operand(expr) {
+            self.wrap(true, |p| expr.print_expr(p, Precedence::Lowest, Context::empty()));
+            return;
+        }
         if self.operand_has_comments(expr) {
             self.print_commented_call_operand(expr, Precedence::Postfix, ctx);
             self.print_inline_trailing_comments(expr.node_id());
         } else {
             // These operands end in a name, so they never need a postfix mapping.
             match expr {
+                _ if self.reports_starts() => expr.print_expr(self, Precedence::Postfix, ctx),
                 Expression::Identifier(ident) => ident.print(self, ctx),
                 Expression::ThisExpression(this) => this.print(self, ctx),
                 Expression::StaticMemberExpression(member) => {
@@ -1180,6 +1433,24 @@ impl<'a> Codegen<'a> {
                 }
                 _ => expr.print_expr(self, Precedence::Postfix, ctx),
             }
+        }
+    }
+
+    fn print_hooked_expressions<T: GenExpr>(
+        &mut self,
+        items: &[T],
+        precedence: Precedence,
+        ctx: Context,
+    ) {
+        let mut prev = None;
+        for item in items {
+            if let Some(prev) = prev {
+                self.print_comma();
+                self.hook_after_item(prev, Some(item.span()), None, false);
+                self.print_soft_space();
+            }
+            item.print_expr(self, precedence, ctx);
+            prev = Some(item.span());
         }
     }
 
@@ -1251,7 +1522,9 @@ impl<'a> Codegen<'a> {
                 || arguments
                     .iter()
                     .any(|item| self.has_leading_or_trailing_comments(item.node_id())));
-        if !multiline && quoted_argument.is_none() {
+        if self.has_comment_hook() && !multiline && quoted_argument.is_none() {
+            self.print_hooked_arguments(span, arguments, ctx);
+        } else if !multiline && quoted_argument.is_none() && !self.reports_starts() {
             // The scan above ruled out comments on each argument. Spread and parentheses
             // can have comments on the inner expression. JSX and assignments (including
             // those inside yield) have their own printing or precedence rules.
@@ -1299,6 +1572,28 @@ impl<'a> Codegen<'a> {
         // esbuild/Babel and avoids shadowing the next AST node's start.
         self.add_source_mapping_end(span);
         self.print_ascii_byte(b')');
+    }
+
+    fn print_hooked_arguments(&mut self, span: Span, arguments: &[Argument<'_>], ctx: Context) {
+        let Some(last) = arguments.last() else { return };
+        let until = Self::end_of(span);
+        // esrap breaks the arguments over lines when a comment before the last one ends a line; a
+        // comment inside the last one does not count.
+        let broken = self.hook_breaks(
+            arguments.iter().map(GetSpan::span),
+            Self::start_of(last.span()),
+            true,
+        );
+        if broken {
+            self.indent();
+        }
+        self.print_sequence_items(arguments, &mut None, until, broken, false, ctx);
+        self.hook_after_item(last.span(), None, until, broken);
+        if broken {
+            self.dedent();
+            self.print_soft_newline();
+            self.print_indent();
+        }
     }
 
     #[cold]
@@ -1465,6 +1760,14 @@ impl<'a> Codegen<'a> {
         });
     }
 
+    fn print_number_as_written(&mut self, text: &str) {
+        self.print_str(text);
+        // `1.x` reads the dot as a decimal point; `0x1.x`, `1e3.x` and `1.5.x` do not.
+        if text.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
+            self.need_space_before_dot = self.code_len();
+        }
+    }
+
     fn print_decorators(&mut self, decorators: &[Decorator<'_>], ctx: Context) {
         for decorator in decorators {
             decorator.print(self, ctx);
@@ -1505,12 +1808,28 @@ impl<'a> Codegen<'a> {
     /// module body. A generated block, such as a bundler's module wrapper, ends the source range
     /// instead, so its `}` does not inherit the mapping of the last statement inside it.
     fn add_source_mapping_block_end(&mut self, span: Span) {
-        if span.is_empty() {
+        if span.is_empty() && !self.options.source_map_nodes_only {
             self.add_unmapped_source_mapping();
         } else {
             self.add_source_mapping_end(span);
         }
     }
+
+    /// Map the start of a node that begins printing now to the first byte it prints.
+    #[cfg(feature = "sourcemap")]
+    fn add_pending_start(&mut self, span: Span) {
+        if self.options.source_map_nodes_only
+            && let Some(sourcemap_builder) = self.sourcemap_builder.as_mut()
+            && !span.is_empty()
+        {
+            sourcemap_builder.add_pending_start(self.code.as_bytes(), span.start);
+        }
+    }
+
+    #[cfg(not(feature = "sourcemap"))]
+    #[inline]
+    #[expect(clippy::needless_pass_by_ref_mut, clippy::unused_self)]
+    fn add_pending_start(&mut self, _span: Span) {}
 
     #[cfg(feature = "sourcemap")]
     fn add_source_mapping_end(&mut self, span: Span) {

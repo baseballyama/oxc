@@ -106,6 +106,28 @@ pub struct SourcemapBuilder<'a> {
     // Positions in this interval are on the cached line and have ASCII columns.
     last_line_start: u32,
     last_line_ascii_len: u32,
+    /// Whether a line no mapping reaches gets one at its start (see [`Self::cover_line`]).
+    cover_lines: bool,
+    /// Starts of nodes being printed, each with the output length when it began: each maps the
+    /// first byte printed after it that is not whitespace or a comment.
+    pending: Vec<(usize, u32)>,
+}
+
+/// The offset of the first byte from `from` on that is not whitespace or in a comment, which is
+/// where the next token begins: a token never starts with `/*` or `//`.
+fn first_token(output: &[u8], mut from: usize) -> usize {
+    loop {
+        match output.get(from..) {
+            Some([b' ' | b'\t' | b'\n' | b'\r', ..]) => from += 1,
+            Some([b'/', b'*', rest @ ..]) => {
+                from += 2 + rest.windows(2).position(|w| w == b"*/").map_or(rest.len(), |i| i + 2);
+            }
+            Some([b'/', b'/', rest @ ..]) => {
+                from += 2 + rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
+            }
+            _ => return from.min(output.len()),
+        }
+    }
 }
 
 impl<'a> SourcemapBuilder<'a> {
@@ -130,13 +152,52 @@ impl<'a> SourcemapBuilder<'a> {
             last_line_lookup: 0,
             last_line_start: 0,
             last_line_ascii_len: 0,
+            cover_lines: true,
+            pending: Vec::new(),
         }
+    }
+
+    /// Leave a line no mapping reaches without a token, as esrap does.
+    pub fn leave_lines_uncovered(&mut self) {
+        self.cover_lines = false;
     }
 
     /// Account for the output printed after the last mapping, so the generated lines there are
     /// covered too (see [`Self::cover_line`]). Call once printing is complete.
     pub fn finalize(&mut self, output: &[u8]) {
         self.update_generated_line_and_column(output);
+    }
+
+    /// Map the start of a node that begins printing now to the first byte printed that is not
+    /// whitespace.
+    pub fn add_pending_start(&mut self, output: &[u8], position: u32) {
+        self.pending.push((output.len(), position));
+    }
+
+    /// `output` ends in the `(` that wraps a node, so the starts that nothing but whitespace and
+    /// comments precede are of that node and map what follows.
+    pub fn skip_pending(&mut self, output: &[u8]) {
+        let parenthesis = output.len() - 1;
+        for pending in &mut self.pending {
+            if first_token(output, pending.0) == parenthesis {
+                pending.0 = output.len();
+            }
+        }
+    }
+
+    /// Add the pending starts, in the order they began; one with nothing but whitespace and
+    /// comments printed since maps here.
+    pub fn flush_pending(&mut self, output: &[u8]) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.pending);
+        for &(from, position) in &pending {
+            let at = first_token(output, from);
+            self.add_mapping(&output[..at], position, None);
+        }
+        self.pending = pending;
+        self.pending.clear();
     }
 
     pub fn into_sourcemap(self) -> oxc_sourcemap::SourceMap<'a> {
@@ -192,6 +253,7 @@ impl<'a> SourcemapBuilder<'a> {
 
     /// End the preceding source range before emitting generated code.
     pub fn add_unmapped_source_mapping(&mut self, output: &[u8]) {
+        self.flush_pending(output);
         if self.last_position.is_none() {
             return;
         }
@@ -212,7 +274,20 @@ impl<'a> SourcemapBuilder<'a> {
     }
 
     pub fn add_source_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
-        if self.last_position == Some(position) {
+        self.flush_pending(output);
+        self.add_mapping(output, position, name);
+    }
+
+    fn add_mapping(&mut self, output: &[u8], position: u32, name: Option<&'a str>) {
+        let line = self.generated_line;
+        self.update_generated_line_and_column(output);
+        // A position mapped again where something was printed since is another token, such as
+        // the argument of a call that starts at that argument, so it keeps its own mapping.
+        let printed_since = self.tokens.last().is_none_or(|last| {
+            last.get_dst_line() != self.generated_line
+                || last.get_dst_col() != self.generated_column
+        });
+        if self.last_position == Some(position) && !printed_since {
             if let Some(name) = name
                 && !self.last_token_has_name
             {
@@ -230,8 +305,15 @@ impl<'a> SourcemapBuilder<'a> {
             }
             return;
         }
+        // A repeat on a later line still covers that line from its start, as a line without a
+        // token of its own is covered.
+        if self.last_position == Some(position)
+            && self.generated_line != line
+            && self.generated_column > 0
+        {
+            self.cover_line();
+        }
         let (original_line, original_column) = self.search_original_line_and_column(position);
-        self.update_generated_line_and_column(output);
         let name_id = name.map(|s| self.add_name(s));
         let token = oxc_sourcemap::Token::new(
             self.generated_line,
@@ -411,6 +493,9 @@ impl<'a> SourcemapBuilder<'a> {
     #[cold]
     #[inline(never)]
     fn cover_line(&mut self) {
+        if !self.cover_lines {
+            return;
+        }
         if let Some(&last) = self.tokens.last()
             && let Some(source_id) = last.get_source_id()
         {
@@ -841,6 +926,33 @@ mod test {
         }
     }
 
+    // A node start waiting for its token passes over the comments printed before that token.
+    #[test]
+    fn pending_start_passes_over_comments() {
+        for (output, line, column) in
+            [("x = /* c */ foo", 0, 12), ("x = // c\n\tfoo", 1, 1), ("x = /* a */ // b\nfoo", 1, 0)]
+        {
+            let mut builder = SourcemapBuilder::new(Path::new("x.js"), "x = foo;");
+            builder.add_pending_start(b"x = ", 4);
+            builder.flush_pending(output.as_bytes());
+            let token = builder.tokens.last().unwrap();
+            assert_eq!((token.get_dst_line(), token.get_dst_col()), (line, column), "{output:?}");
+            assert_eq!((token.get_src_line(), token.get_src_col()), (0, 4), "{output:?}");
+        }
+    }
+
+    // A node start waiting for its token maps before a later token ends the range.
+    #[test]
+    fn an_unmapped_token_maps_the_pending_starts_before_it() {
+        let mut builder = SourcemapBuilder::new(Path::new("x.js"), "x = foo;");
+        builder.add_pending_start(b"x = ", 4);
+        builder.add_unmapped_source_mapping(b"x = foo ");
+        builder.flush_pending(b"x = foo else");
+        let tokens: Vec<_> =
+            builder.tokens.iter().map(|t| (t.get_dst_col(), t.get_source_id())).collect();
+        assert_eq!(tokens, [(4, Some(0)), (8, None)]);
+    }
+
     #[test]
     fn builder_with_unordered_position() {
         assert_mapping("\na\nb", &[(4, 2, 1), (0, 0, 0), (1, 1, 0), (2, 1, 1), (3, 2, 0)]);
@@ -967,12 +1079,12 @@ mod test {
     fn duplicate_source_mappings_preserve_names_and_coordinates() {
         let mut builder = SourcemapBuilder::new(Path::new("x.js"), "first second");
         builder.add_source_mapping(b"", 0, None);
-        builder.add_source_mapping(b"(a", 0, Some("first"));
-        builder.add_source_mapping(b"(a", 0, Some("ignored"));
+        builder.add_source_mapping(b"", 0, Some("first"));
+        builder.add_source_mapping(b"", 0, Some("ignored"));
         builder.add_source_mapping(b"(a\n", 6, None);
-        builder.add_source_mapping(b"(a\nb", 6, Some("second"));
-        builder.add_source_mapping(b"(a\nb", 6, None);
-        builder.add_source_mapping(b"(a\nb", 6, Some("ignored"));
+        builder.add_source_mapping(b"(a\n", 6, Some("second"));
+        builder.add_source_mapping(b"(a\n", 6, None);
+        builder.add_source_mapping(b"(a\n", 6, Some("ignored"));
 
         let sm = builder.into_sourcemap();
         let tokens = sm
@@ -989,6 +1101,36 @@ mod test {
             .collect::<Vec<_>>();
         assert_eq!(tokens, [(0, 0, 0, 0, Some("first")), (1, 0, 0, 6, Some("second"))]);
         assert_eq!(sm.get_names().collect::<Vec<_>>(), ["first", "second"]);
+    }
+
+    #[test]
+    fn repeated_source_position_keeps_each_printed_token() {
+        // `$.get(el)` printed for `el`: the call and its argument both start at `el`.
+        let mut builder = SourcemapBuilder::new(Path::new("x.js"), "el");
+        builder.add_source_mapping(b"", 0, None);
+        builder.add_source_mapping(b"$.get(", 0, None);
+
+        let sm = builder.into_sourcemap();
+        let tokens = sm
+            .get_source_view_tokens()
+            .map(|token| (token.get_dst_col(), token.get_src_col()))
+            .collect::<Vec<_>>();
+        assert_eq!(tokens, [(0, 0), (6, 0)]);
+    }
+
+    #[test]
+    fn repeated_source_position_on_a_later_line_keeps_its_token_and_covers_the_line() {
+        // `el` printed again, indented, on the next line.
+        let mut builder = SourcemapBuilder::new(Path::new("x.js"), "el");
+        builder.add_source_mapping(b"", 0, None);
+        builder.add_source_mapping(b"el,\n  ", 0, None);
+
+        let sm = builder.into_sourcemap();
+        let tokens = sm
+            .get_source_view_tokens()
+            .map(|token| (token.get_dst_line(), token.get_dst_col(), token.get_src_col()))
+            .collect::<Vec<_>>();
+        assert_eq!(tokens, [(0, 0, 0), (1, 0, 0), (1, 2, 0)]);
     }
 
     #[test]

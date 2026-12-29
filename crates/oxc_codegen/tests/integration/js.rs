@@ -414,6 +414,12 @@ fn if_stmt() {
     test_minify("if(x)a();else[b]", "if(x)a();else[b];");
     test_minify("if(x)a();else`b`", "if(x)a();else`b`;");
     test_minify("if(x)a();else debugger", "if(x)a();else debugger;");
+    // A nested `if` needs braces only when an `else` follows that would attach to it.
+    test("if (a) if (b) c();", "if (a) if (b) c();\n");
+    test("if (a) for (;;) if (b) c();", "if (a) for (;;) if (b) c();\n");
+    test("if (a) if (b) c(); else d();", "if (a) if (b) c();\nelse d();\n");
+    test("if (a) { if (b) c(); } else d();", "if (a) {\n\tif (b) c();\n} else d();\n");
+    test_minify("if(a)if(b)c()", "if(a)if(b)c();");
 }
 
 #[test]
@@ -1083,8 +1089,9 @@ fn directive() {
 
 #[test]
 fn directive_prologue_boundary() {
-    // A parenthesized string expression statement has to keep its parentheses while it sits at the
-    // end of the directive prologue, or it re-parses as a directive.
+    // A string expression statement is never a directive, so it prints in parentheses wherever it
+    // stands: printed bare at the end of a directive prologue it would re-parse as a directive, and
+    // a statement before it may print nothing.
 
     // No directives before it
     test_same("(\"use strict\");\nfoo();\n");
@@ -1095,17 +1102,13 @@ fn directive_prologue_boundary() {
     test_same("function f() {\n\t\"use strict\";\n\t(\"x\");\n}\n");
     // A TS module block has a directive prologue too
     test_same("module Foo {\n\t(\"x\");\n}\n");
-    // A class static block does not, so there is nothing to protect against there
-    test(
-        "class C {\n\tstatic {\n\t\t(\"x\");\n\t}\n}\n",
-        "class C {\n\tstatic {\n\t\t\"x\";\n\t}\n}\n",
-    );
+    // A class static block has none, and the rule is the same there
+    test_same("class C {\n\tstatic {\n\t\t(\"x\");\n\t}\n}\n");
 
-    // Only the statement which closes the prologue needs the parentheses - a string statement
-    // after it cannot be a directive
-    test_same("(\"a\");\n\"b\";\n");
-    test("foo();\n(\"a\");\n", "foo();\n\"a\";\n");
-    test("\"use strict\";\nfoo();\n(\"a\");\n", "\"use strict\";\nfoo();\n\"a\";\n");
+    // After the prologue too
+    test_same("(\"a\");\n(\"b\");\n");
+    test_same("foo();\n(\"a\");\n");
+    test_same("\"use strict\";\nfoo();\n(\"a\");\n");
 }
 
 #[test]
@@ -1123,8 +1126,8 @@ fn directive_prologue_boundary_minify() {
     test_minify("\"use asm\"; (\"`\");", "\"use asm\";`\\``;");
     // A newline pays for a backtick, so quotes were never shorter for this one
     test_minify("(\"\\n`\");", "`\n\\``;");
-    // Only the statement which closes the prologue is at risk
-    test_minify("foo(); (\"`\");", "foo();\"`\";");
+    // After the prologue too
+    test_minify("foo(); (\"`\");", "foo();`\\``;");
 }
 
 #[test]
@@ -1628,4 +1631,205 @@ fn script_close_tag_unescaped() {
     test_options("x = String.raw`</script>`;", "x = String.raw`</script>`;\n", keep());
     test_options("/* </script> */ x;", "/* </script> */ x;\n", keep());
     test("x = `\\</script\\>`;", "x = `\\<\\/script\\>`;\n");
+}
+
+#[test]
+fn parentheses_as_written() {
+    let written = || CodegenOptions { parentheses_as_written: true, ..CodegenOptions::default() };
+    for source in [
+        "(f)(1);\n",
+        "((a));\n",
+        "x = (a);\n",
+        "x = (a * b) + c;\n",
+        "x = a + (b * c);\n",
+        "x = (a && b) || c;\n",
+        "x = a ?? (b);\n",
+        "x = (a, b);\n",
+        "x = (a ? b : c).d;\n",
+        "x = (a?.b).c;\n",
+        "x = new (a.b())();\n",
+        "x = typeof (a);\n",
+        "x = (a) ? (b) : (c);\n",
+        "for (let x = (\"a\" in b);;) {}\n",
+        "({}).x;\n",
+        "(function() {})();\n",
+        "(() => 1)();\n",
+        "x = (() => 1);\n",
+        "x = (function() {});\n",
+        "x = () => ({});\n",
+        "x = `${(a)}`;\n",
+        "f((a), (b));\n",
+        "(\"x\");\n",
+        "foo();\n\"x\";\n",
+    ] {
+        test_options(source, source, written());
+    }
+    test("x = (a * b) + ((c));\n", "x = a * b + c;\n");
+}
+
+#[test]
+fn esrap_precedence() {
+    let below = || CodegenOptions {
+        esrap_precedence: true,
+        numbers_as_written: true,
+        ..CodegenOptions::default()
+    };
+    for (source, expected) in [
+        ("x = \"a\".length;", "x = (\"a\").length;\n"),
+        ("for ({x, y: y = 1} of a) {}", "for ({x, y = 1} of a) {}\n"),
+        ("({ a: a, b: c = 2, [d]: d } = o);", "({a, b: c = 2, [d]: d} = o);\n"),
+        ("({ __proto__: __proto__ } = o);", "({__proto__: __proto__} = o);\n"),
+        ("x = \"a\"[0];", "x = (\"a\")[0];\n"),
+        ("x = /a/.test(s);", "x = (/a/).test(s);\n"),
+        ("x = true.toString();", "x = (true).toString();\n"),
+        ("x = null?.x;", "x = (null)?.x;\n"),
+        ("x = 1n.x + 1 .x + 1.5.x;", "x = (1n).x + (1).x + (1.5).x;\n"),
+        ("x = \"a\"();", "x = (\"a\")();\n"),
+        ("x = new (\"a\")();", "x = new (\"a\")();\n"),
+        ("x = \"a\"`t`;", "x = (\"a\")`t`;\n"),
+        ("x = class extends \"a\" {};", "x = class extends (\"a\") {};\n"),
+        (
+            "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;",
+            "x = `t`.length + !\"a\" + await 1 + -1 + 2 ** 3;\n",
+        ),
+        ("x = new function() {}();", "x = new (function() {})();\n"),
+        ("x = !function() {}();", "x = !(function() {})();\n"),
+        ("x = function() {}.x;", "x = (function() {}).x;\n"),
+        ("x = function() {}`t`;", "x = (function() {})`t`;\n"),
+        ("x = class {}.x;", "x = (class {}).x;\n"),
+        ("x = new class {}();", "x = new (class {})();\n"),
+        ("x = {}.x;", "x = ({}).x;\n"),
+        ("x = class extends function() {} {};", "x = class extends (function() {}) {};\n"),
+        ("x = class extends {} {};", "x = class extends ({}) {};\n"),
+        ("x = typeof function() {};", "x = typeof function() {};\n"),
+        (
+            "async function f() {\n\tawait -x;\n\tawait x++;\n\tawait !x;\n\tawait await x;\n}\n",
+            "async function f() {\n\tawait (-x);\n\tawait (x++);\n\tawait (!x);\n\tawait await x;\n}\n",
+        ),
+        ("(function () {})();", "(function() {})();\n"),
+        ("(function () {}).x;", "(function() {}).x;\n"),
+        ("(async function () {})();", "(async function() {})();\n"),
+        ("(function* () {}).call({});", "(function* () {}).call({});\n"),
+        ("export default (function () {})();", "export default (function() {})();\n"),
+        ("x = () => (function () {})();", "x = () => (function() {})();\n"),
+        ("x = new (function () {})();", "x = new (function() {})();\n"),
+        ("x = (function () {})`t`;", "x = (function() {})`t`;\n"),
+        ("x = (function () {})?.x;", "x = (function() {})?.x;\n"),
+        ("x = class extends (function () {}) {};", "x = class extends (function() {}) {};\n"),
+        ("x = !(function () {});", "x = !function() {};\n"),
+        (
+            "f((function () {}), [(() => 1)], c ? (() => 1) : 2);",
+            "f(function() {}, [() => 1], c ? () => 1 : 2);\n",
+        ),
+        ("x = `${(() => 1)}${(a, b)}`;", "x = `${() => 1}${(a, b)}`;\n"),
+        ("a, b;", "(a, b);\n"),
+        ("function f() {\n\treturn a, b;\n}\n", "function f() {\n\treturn (a, b);\n}\n"),
+        ("for (;; i++, j++);", "for (;; (i++, j++));\n"),
+        ("({} + 1);", "({} + 1);\n"),
+        ("(function () {} + 1);", "(function() {} + 1);\n"),
+        ("(class {} + 1);", "(class {} + 1);\n"),
+        ("({}.x = 1);", "({}).x = 1;\n"),
+        ("x = () => ({} ? 1 : 2);", "x = () => ({} ? 1 : 2);\n"),
+        ("x = () => ({}).x;", "x = () => ({}).x;\n"),
+        ("x = () => ({});", "x = () => ({});\n"),
+        ("x = class extends a?.b {};", "x = class extends a?.b {};\n"),
+        ("x = class extends f?.() {};", "x = class extends f?.() {};\n"),
+    ] {
+        test_options(source, expected, below());
+    }
+    test("x = \"a\".length + 1 .x;", "x = \"a\".length + 1 .x;\n");
+    test("x = function() {}.x + {}.y;", "x = function() {}.x + {}.y;\n");
+    test("async function f() {\n\tawait -x;\n}\n", "async function f() {\n\tawait -x;\n}\n");
+}
+
+#[test]
+fn space_before_template() {
+    let spaced = || CodegenOptions { space_before_template: true, ..CodegenOptions::default() };
+    test_options("x = a`t`;", "x = a `t`;\n", spaced());
+    test_options("x = a.b<T>`t${c}`;", "x = a.b<T> `t${c}`;\n", spaced());
+    test("x = a`t`;", "x = a`t`;\n");
+}
+
+#[test]
+fn directive_statements() {
+    let allocator = Allocator::default();
+    let source = "foo();\n(\"x\");\n(\"y\");\nfunction f() {\n\t('\\x78');\n}\n";
+    let parsed = Source::from_str(source, SourceType::mjs(), &allocator).parse();
+    let is_directive: &dyn for<'x> Fn(&ExpressionStatement<'x>) -> bool = &|s| {
+        let Expression::StringLiteral(string) = s.expression.without_parentheses() else {
+            return false;
+        };
+        string.value.as_str() == Some("x")
+    };
+    let print = |options: CodegenOptions| {
+        Codegen::new()
+            .with_options(options)
+            .with_directive_statements(is_directive)
+            .build(&parsed.program)
+            .code
+    };
+    assert_eq!(
+        print(CodegenOptions::default()),
+        "foo();\n\"x\";\n(\"y\");\nfunction f() {\n\t'\\x78';\n}\n"
+    );
+    assert_eq!(print(CodegenOptions::minify()), "foo();\"x\";`y`;function f(){'\\x78'}");
+}
+
+#[test]
+fn numbers_as_written() {
+    let written = || CodegenOptions { numbers_as_written: true, ..CodegenOptions::default() };
+    for source in [
+        "x = 0x10 + 0o17 + 0b101 + 1_000 + 1e3 + 1E3 + 1.50 + .5 + 1e999;\n",
+        "x = 0x1fn + 1_0n;\n",
+        "x = {\n\t0x10: a,\n\t1_000: b,\n\t[0b11]: c\n};\n",
+        "({0x10: a, 1e3: b, ...rest} = o);\n",
+        "x = 1 .y + 1_0 .y + 0x1.y + 1e3.y + 1.5.y + .5.y + 1n.y;\n",
+        "x = a - -1;\n",
+    ] {
+        test_options(source, source, written());
+    }
+    test("x = 0x10 + 1_000 + 0x1fn;\n", "x = 16 + 1e3 + 31n;\n");
+
+    let allocator = Allocator::default();
+    let ast = DummyAstBuilder::new(&allocator);
+    let print = |value: f64| {
+        let stmt = Statement::new_expression_statement(
+            SPAN,
+            Expression::new_static_member_expression(
+                SPAN,
+                Expression::new_numeric_literal(SPAN, value, None, &ast),
+                IdentifierName::new(SPAN, "y", &ast),
+                false,
+                &ast,
+            ),
+            &ast,
+        );
+        let program =
+            Program::new(SPAN, oxc_span::SourceType::mjs(), "", [], None, [], [stmt], &ast);
+        Codegen::new().with_options(written()).build(&program).code
+    };
+    for (value, printed) in [
+        (1000.0, "1000 .y;\n"),
+        (0.5, "0.5.y;\n"),
+        (1e21, "1e+21.y;\n"),
+        (1e-7, "1e-7.y;\n"),
+        (-1.0, "(-1).y;\n"),
+        (f64::NAN, "NaN.y;\n"),
+    ] {
+        assert_eq!(print(value), printed, "{value}");
+    }
+}
+
+#[test]
+fn directives_as_written() {
+    let written = || CodegenOptions { directives_as_written: true, ..CodegenOptions::default() };
+    for source in [
+        "'use strict';\n",
+        "\"use strict\";\n'a\\'b';\n",
+        "function f() {\n\t'x';\n\t\"y\";\n}\n",
+        "'\\u0041';\n",
+    ] {
+        test_options(source, source, written());
+    }
+    test("function f() {\n\t'x';\n}\n", "function f() {\n\t\"x\";\n}\n");
 }

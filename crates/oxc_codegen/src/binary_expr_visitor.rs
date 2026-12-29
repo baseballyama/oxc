@@ -11,7 +11,11 @@ use oxc_syntax::{
     precedence::{GetPrecedence, Precedence},
 };
 
-use crate::{Codegen, Context, Operator, cjs_module_lexer, comment::Slot, r#gen::GenExpr};
+use crate::{
+    Codegen, Context, Operator, cjs_module_lexer,
+    comment::Slot,
+    r#gen::{GenExpr, prints_as_node},
+};
 
 #[derive(Clone, Copy)]
 pub enum Binaryish<'a> {
@@ -34,15 +38,22 @@ impl<'a> Binaryish<'a> {
         }
     }
 
-    pub fn left(&self) -> &'a Expression<'a> {
-        self.left_operand().without_parentheses()
+    /// The left operand, looking through its parentheses unless they are printed as written.
+    pub fn left(&self, p: &Codegen) -> &'a Expression<'a> {
+        let left = match self {
+            Self::Binary(e) => &e.left,
+            Self::Logical(e) => &e.left,
+        };
+        if p.options.parentheses_as_written { left } else { left.without_parentheses() }
     }
 
-    pub fn right(&self) -> &'a Expression<'a> {
-        match self {
-            Self::Binary(e) => e.right.without_parentheses(),
-            Self::Logical(e) => e.right.without_parentheses(),
-        }
+    /// The right operand, as [`Self::left`] reads the left one.
+    pub fn right(&self, p: &Codegen) -> &'a Expression<'a> {
+        let right = match self {
+            Self::Binary(e) => &e.right,
+            Self::Logical(e) => &e.right,
+        };
+        if p.options.parentheses_as_written { right } else { right.without_parentheses() }
     }
 
     pub fn operator(&self) -> BinaryishOperator {
@@ -189,13 +200,17 @@ impl<'a> BinaryExpressionVisitor<'a> {
 
             let Some(left_binary) = left_binary else {
                 if !cjs_module_lexer::try_print_equality_string(p, v.operator, left) {
-                    left.gen_expr(p, v.left_precedence, left_ctx);
+                    print_operand(p, left, v.left_precedence, left_ctx);
                 }
                 v.visit_right_and_finish(p);
                 break;
             };
 
             p.binary_expr_stack.push(v);
+            p.add_pending_start(match left_binary {
+                Binaryish::Binary(e) => e.span,
+                Binaryish::Logical(e) => e.span,
+            });
             v = Self::new(left_binary, v.left_precedence, left_ctx, v.operator);
         }
 
@@ -227,7 +242,10 @@ impl<'a> BinaryExpressionVisitor<'a> {
                 && self.ctx.intersects(Context::FORBID_IN));
 
         if self.wrap {
-            p.print_ascii_byte(b'(');
+            p.print_wrapping_parenthesis();
+        }
+        p.hook_open();
+        if self.wrap {
             // `for (1 * (x == a in b);;);`
             //           ^^^^^^^^^^^^ has been wrapped in parens, so it doesn't need to
             //                        print parens for `a in b` again.
@@ -240,12 +258,12 @@ impl<'a> BinaryExpressionVisitor<'a> {
 
         match operator {
             BinaryishOperator::Logical(LogicalOperator::Coalesce) => {
-                if let Expression::LogicalExpression(logical_expr) = e.left()
+                if let Expression::LogicalExpression(logical_expr) = e.left(p)
                     && matches!(logical_expr.operator, LogicalOperator::And | LogicalOperator::Or)
                 {
                     self.left_precedence = Precedence::Prefix;
                 }
-                if let Expression::LogicalExpression(logical_expr) = e.right()
+                if let Expression::LogicalExpression(logical_expr) = e.right(p)
                     && matches!(logical_expr.operator, LogicalOperator::And | LogicalOperator::Or)
                 {
                     self.right_precedence = Precedence::Prefix;
@@ -256,7 +274,7 @@ impl<'a> BinaryExpressionVisitor<'a> {
                 // must be parenthesized. Negative numbers and BigInts print with a
                 // leading `-`, i.e. as a unary operator.
                 self.left_precedence = if matches!(
-                    e.left(),
+                    e.left(p),
                     Expression::UnaryExpression(_)
                         | Expression::AwaitExpression(_)
                         | Expression::TSTypeAssertion(_)
@@ -275,7 +293,7 @@ impl<'a> BinaryExpressionVisitor<'a> {
                 // Without parentheses, `|`, `&` and `<` can start a union, intersection
                 // or type argument list in the preceding type.
                 if matches!(
-                    e.left(),
+                    e.left(p),
                     Expression::TSAsExpression(_) | Expression::TSSatisfiesExpression(_)
                 ) {
                     self.left_precedence = Precedence::Compare;
@@ -322,7 +340,7 @@ impl<'a> BinaryExpressionVisitor<'a> {
         let mut precedence = if wrap_right { Precedence::Lowest } else { self.right_precedence };
         let (operand, keep_right_parens) = prepare_operand(p, right, &mut precedence);
         if !cjs_module_lexer::try_print_equality_string(p, self.operator, operand) {
-            operand.gen_expr(p, precedence, self.operand_context(precedence));
+            print_operand(p, operand, precedence, self.operand_context(precedence));
         }
         if let Expression::ParenthesizedExpression(paren) = right
             && (keep_right_parens || p.has_any_comments_in_slot(Slot::Trailing))
@@ -351,6 +369,15 @@ fn has_inner_leading_comments(p: &Codegen, mut expr: &Expression<'_>) -> bool {
     false
 }
 
+/// Print an operand, which `print_expr` reports unless it prints as a node, which reports itself.
+fn print_operand(p: &mut Codegen, operand: &Expression<'_>, precedence: Precedence, ctx: Context) {
+    if prints_as_node(operand) {
+        operand.gen_expr(p, precedence, ctx);
+    } else {
+        operand.print_expr(p, precedence, ctx);
+    }
+}
+
 // Keep binary chains on the iterative stack and equality strings on the CJS printing path.
 // Other expressions handle their own commented parentheses in `ParenthesizedExpression`.
 #[inline]
@@ -359,7 +386,7 @@ fn prepare_operand<'a>(
     expr: &'a Expression<'a>,
     precedence: &mut Precedence,
 ) -> (&'a Expression<'a>, bool) {
-    if !matches!(expr, Expression::ParenthesizedExpression(_)) {
+    if !matches!(expr, Expression::ParenthesizedExpression(_)) || p.options.parentheses_as_written {
         return (expr, false);
     }
     prepare_parenthesized_operand(p, expr, precedence)

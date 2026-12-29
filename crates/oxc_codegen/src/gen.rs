@@ -2091,6 +2091,10 @@ impl GenExpr for StaticMemberExpression<'_> {
             p.print_hard_space();
         }
         p.print_member_dot(self.node_id(), self.optional, self.property.node_id());
+        if p.has_comment_hook() {
+            self.property.print(p, ctx);
+            return;
+        }
         // The dot or a comment already separates the property from the object.
         p.add_source_mapping_for_name(self.property.span, &self.property.name);
         p.print_name(self.property.name.as_str());

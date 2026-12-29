@@ -135,6 +135,12 @@ fn what_the_hook_writes_lands_before_the_node() {
 }
 
 #[test]
+fn the_hook_writes_between_a_dot_and_the_property() {
+    let (code, _) = hooked("a.b().c;", &[2, 6]);
+    assert_eq!(code, "a./*@2*/ b()./*@6*/ c;\n");
+}
+
+#[test]
 fn a_line_comment_ends_its_line() {
     struct Line;
     impl CommentHook for Line {

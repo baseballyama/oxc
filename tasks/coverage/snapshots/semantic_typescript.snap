@@ -377,6 +377,10 @@ Namespaces exporting non-const are not supported by Oxc. Change to const or see:
 
 semantic Error: tasks/coverage/typescript/tsc/testdata/tests/cases/compiler/malformedDestructuringAssignmentTransformVariants.ts
 Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
+Cannot assign to this expression
 
 semantic Error: tasks/coverage/typescript/tsc/testdata/tests/cases/compiler/mergedDeclarations1.ts
 Namespaces exporting non-const are not supported by Oxc. Change to const or see: https://oxc.rs/docs/guide/usage/transformer/typescript.html#partial-namespace-support

@@ -5558,7 +5558,7 @@ impl Codegen<'_> {
         &mut self,
         span: Span,
         elements: &[T],
-        rest: Option<&(impl Gen + GetSpan)>,
+        rest: Option<&impl Gen>,
         ctx: Context,
     ) {
         let until = Codegen::end_of(span);

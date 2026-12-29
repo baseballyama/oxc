@@ -352,6 +352,9 @@ pub fn format_program<'a>(
 
 /// [`format_program`] on a caller-supplied [`FormatSession`], whose services (Tailwind sorting)
 /// the host installs; the AST-in counterpart of [`format_with_session`].
+///
+/// # Errors
+/// The session's Tailwind sorter failed.
 pub fn format_program_with_session<'a>(
     session: &FormatSession<'a>,
     program: &'a Program<'a>,

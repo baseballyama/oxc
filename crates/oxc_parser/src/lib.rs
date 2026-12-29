@@ -1166,19 +1166,25 @@ impl<'a> Source<'a> {
     }
 }
 
+/// Where the first label of `error` starts.
+fn first_offset(error: &OxcDiagnostic) -> Option<u32> {
+    error.labels.first().map(oxc_span::LabeledSpan::offset)
+}
+
 /// The lexer's errors and the parser's, each in the order it raised them, as one list in the order
 /// the source is read: an error of the lexer goes before the parser's errors after its token.
 fn in_reading_order(
     lexer: impl Iterator<Item = OxcDiagnostic>,
     parser: impl Iterator<Item = OxcDiagnostic>,
 ) -> impl Iterator<Item = OxcDiagnostic> {
-    let at = |error: &OxcDiagnostic| error.labels.first().map(oxc_span::LabeledSpan::offset);
     let (mut lexer, mut parser) = (lexer.peekable(), parser.peekable());
     std::iter::from_fn(move || {
         let parser_first = match (lexer.peek(), parser.peek()) {
             (None, _) => true,
             (Some(_), None) => false,
-            (Some(lexed), Some(parsed)) => at(parsed).zip(at(lexed)).is_some_and(|(p, l)| p < l),
+            (Some(lexed), Some(parsed)) => {
+                first_offset(parsed).zip(first_offset(lexed)).is_some_and(|(p, l)| p < l)
+            }
         };
         if parser_first { parser.next() } else { lexer.next() }
     })
@@ -1565,7 +1571,11 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let next_token = tokens.get(len).copied().filter(|token| token.kind() != Kind::Eof);
         tokens.truncate(len);
         // As for a program, in reading order.
-        let lexer = parser.lexer.errors.into_iter().map(ParserDiagnostic::into_diagnostic);
+        // A head ends with its own last token, so an error in the next one is not the head's.
+        let head = matches!(entry, Entry::ArrowHead { .. } | Entry::BindingPattern);
+        let lexer = (parser.lexer.errors.into_iter())
+            .map(ParserDiagnostic::into_diagnostic)
+            .filter(|error| !head || first_offset(error).is_none_or(|at| at < end));
         let parsed = parser.errors.into_iter().map(ParserDiagnostic::into_diagnostic);
         let diagnostics = in_reading_order(lexer, parsed).collect::<Diagnostics>();
         // A part with errors is not inserted, so it leaves the counter unchanged
@@ -2073,6 +2083,7 @@ mod test {
             ("{#each a as { b /* } */ } (b)}", 12, SourceType::default(), 25),
             ("{:then { b = `${'}'}}` }}", 7, SourceType::default(), 24),
             ("{:then b = 1}", 7, SourceType::default(), 8),
+            ("{:then { b } `}", 7, SourceType::default(), 12),
             ("{:then b: number}", 7, SourceType::default(), 8),
             ("{:then b: { c: '}' }}", 7, SourceType::ts(), 20),
             ("{#each a as { b }: B<'>'>, i}", 12, SourceType::ts(), 25),

@@ -93,8 +93,12 @@ impl StatsCollector {
                 }
                 "JSDOC_COMMENT".to_string()
             } else {
-                // The formatter trims the end of a line, and indents the lines of a block again
-                format!("COMMENT({})", content.split_whitespace().collect::<Vec<_>>().join(" "))
+                // The formatter trims the end of a line, and indents the lines of a block again;
+                // it trims a byte order mark too, as JavaScript does
+                let words = content
+                    .split(|c: char| c.is_whitespace() || c == '\u{FEFF}')
+                    .filter(|word| !word.is_empty());
+                format!("COMMENT({})", words.collect::<Vec<_>>().join(" "))
             };
             self.count(key);
         }

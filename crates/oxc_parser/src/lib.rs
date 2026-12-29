@@ -330,6 +330,9 @@ pub struct PartError<'a> {
     /// are enabled in [`ParserConfig`].
     pub tokens: ArenaVec<'a, Token>,
 
+    /// The comments read before the parser stopped, up to the token it stopped at.
+    pub comments: ArenaVec<'a, Comment>,
+
     /// The whitespace oxc reads that ECMAScript may not, such as U+0085, up to the token after
     /// the part, as [`ParserReturn::irregular_whitespaces`] lists it for a program. It is the
     /// lexer's own list, moved, so a part returns it without allocating.
@@ -779,6 +782,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             .map_err(|error| PartError {
                 diagnostics: error.into_diagnostic().into(),
                 tokens: ArenaVec::new_in(&self.allocator),
+                comments: ArenaVec::new_in(&self.allocator),
                 irregular_whitespaces: Vec::new(),
             })?;
         Source::parse_part_valid_source(source, self.options, self.config, start, entry)
@@ -1559,7 +1563,8 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 in_reading_order(lexer, parsed).chain([error.into_diagnostic()]).collect();
             let irregular_whitespaces =
                 std::mem::take(&mut parser.lexer.trivia_builder.irregular_whitespaces);
-            return Err(PartError { diagnostics, tokens, irregular_whitespaces });
+            let comments = parser.lexer.trivia_builder.comments.take_vec(&parser.ast);
+            return Err(PartError { diagnostics, tokens, comments, irregular_whitespaces });
         }
         parser
             .errors
@@ -2240,6 +2245,19 @@ mod test {
         let starts = ret.tokens.iter().map(Token::start).collect::<Vec<_>>();
         assert_eq!(starts.first(), Some(&0));
         assert!(starts.contains(&10), "the token after the missing semicolon: {starts:?}");
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn a_part_that_stops_keeps_the_comments_read_before_it() {
+        let allocator = Allocator::default();
+        let Err(error) = Parser::new(&allocator, "{(a /* c\nd */\nas T)}", SourceType::ts())
+            .parse_expression_at(1)
+        else {
+            panic!("the part parses");
+        };
+        let spans = error.comments.iter().map(|c| (c.span.start, c.span.end)).collect::<Vec<_>>();
+        assert_eq!(spans, [(4, 13)]);
     }
 
     #[test]

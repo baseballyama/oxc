@@ -125,7 +125,11 @@ impl FixtureFormatter for JsHarness {
                 .filter(|c| !(jsdoc_rewritten && c.is_jsdoc()))
                 .map(|c| {
                     let text = c.span.source_text(ret.program.source_text);
-                    text.split_whitespace().collect::<Vec<_>>().join(" ")
+                    // A byte order mark is whitespace to JavaScript, not to `split_whitespace`
+                    text.split(|c: char| c.is_whitespace() || c == '\u{FEFF}')
+                        .filter(|word| !word.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 })
                 .collect(),
         }

@@ -348,6 +348,8 @@ enum Entry {
     ArrowHead {
         types: bool,
     },
+    /// A binding pattern and its type annotation.
+    BindingPattern,
 }
 
 /// The node [`ParserImpl::parse_part`] read.
@@ -706,6 +708,39 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ) -> Result<ExpressionReturn<'a>, PartError<'a>> {
         self.parse_part_from(start, Entry::ArrowHead { types: true })
             .map(PartReturn::into_expression)
+    }
+
+    /// Parse the binding pattern that starts at byte offset `start` of the source text, with its
+    /// type annotation in TypeScript, and stop where it ends, as acorn's `parseBindingAtom` does
+    /// from a position. A default value after the pattern is not read.
+    ///
+    /// The pattern is returned as [`Parser::parse_parameters_at`] returns a list, as the one
+    /// parameter of the arrow function.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use oxc_allocator::Allocator;
+    /// use oxc_parser::Parser;
+    /// use oxc_span::SourceType;
+    ///
+    /// let src = "{#each a as { b = /}/ }, i}";
+    /// let allocator = Allocator::new();
+    /// let ret =
+    ///     Parser::new(&allocator, src, SourceType::default()).parse_binding_pattern_at(12).unwrap();
+    /// assert_eq!(ret.end, 23);
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Parser::parse_expression_at`].
+    ///
+    /// # Panics
+    /// If `start` is past the end of the source text or not on a character boundary.
+    pub fn parse_binding_pattern_at(
+        self,
+        start: u32,
+    ) -> Result<ExpressionReturn<'a>, PartError<'a>> {
+        self.parse_part_from(start, Entry::BindingPattern).map(PartReturn::into_expression)
     }
 
     /// Parse a single [`Statement`] that starts at byte offset `start` of the source text,
@@ -1481,6 +1516,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let part = match entry {
             Entry::Expression { .. } => Part::Expression(parser.parse_expr()),
             Entry::ArrowHead { types } => Part::Expression(parser.parse_arrow_head_part(types)),
+            Entry::BindingPattern => Part::Expression(parser.parse_binding_pattern_part()),
             Entry::Statement => {
                 Part::Statement(parser.parse_statement_list_item(StatementContext::StatementList))
             }
@@ -2026,6 +2062,40 @@ mod test {
         // acorn stops at the `{` at 21.
         let first = error.diagnostics.iter().next().expect("an error");
         assert_eq!(first.labels.first().map(oxc_span::LabeledSpan::offset), Some(21));
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "tests an entry point only `Parser` has")]
+    fn parse_binding_pattern_at_stops_where_the_pattern_or_its_type_ends() {
+        let cases = [
+            ("{#each a as { b = /}/ }, i}", 12, SourceType::default(), 23),
+            ("{#each a as [b = /[\\]]/g] (b)}", 12, SourceType::default(), 25),
+            ("{#each a as { b /* } */ } (b)}", 12, SourceType::default(), 25),
+            ("{:then { b = `${'}'}}` }}", 7, SourceType::default(), 24),
+            ("{:then b = 1}", 7, SourceType::default(), 8),
+            ("{:then b: number}", 7, SourceType::default(), 8),
+            ("{:then b: { c: '}' }}", 7, SourceType::ts(), 20),
+            ("{#each a as { b }: B<'>'>, i}", 12, SourceType::ts(), 25),
+        ];
+        for (source, start, source_type, end) in cases {
+            let allocator = Allocator::default();
+            let ret = Parser::new(&allocator, source, source_type)
+                .parse_binding_pattern_at(start)
+                .unwrap_or_else(|errors| panic!("{source}: {errors:?}"));
+            assert!(ret.diagnostics.is_empty(), "{source}");
+            assert_eq!((ret.expression.span().start, ret.end), (start, end), "{source}");
+            let Expression::ArrowFunctionExpression(arrow) = &ret.expression else {
+                panic!("{source}: not an arrow function");
+            };
+            assert_eq!(arrow.params.items.len(), 1, "{source}");
+            assert!(arrow.params.items[0].initializer.is_none(), "{source}");
+        }
+        for source in ["{:then { b ]}", "{:then { b = (1 }}", "{:then 'b'}"] {
+            let allocator = Allocator::default();
+            let ret =
+                Parser::new(&allocator, source, SourceType::default()).parse_binding_pattern_at(7);
+            assert!(ret.is_err(), "{source}");
+        }
     }
 
     #[test]

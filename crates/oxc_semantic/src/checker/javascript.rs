@@ -1158,7 +1158,10 @@ pub fn check_super(sup: &Super, ctx: &SemanticBuilder<'_>) {
         let mut func_kinds = ctx.ancestry().ancestor_kinds_from(Some(func_node_id));
         let func_address = func_kinds.next().unwrap().address();
 
-        match func_kinds.next().unwrap() {
+        // A host can open a function scope for a part no node is above, such as a template's
+        // parameter list. No method has it, so `super` is illegal there.
+        let Some(func_parent) = func_kinds.next() else { break };
+        match func_parent {
             AstKind::ObjectMethodProperty(prop) => {
                 // Function's parent is an `ObjectMethodProperty` representing a method/getter/setter.
                 // Check the function is the value of the property, not computed key.

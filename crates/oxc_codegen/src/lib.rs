@@ -1522,9 +1522,9 @@ impl<'a> Codegen<'a> {
                 || arguments
                     .iter()
                     .any(|item| self.has_leading_or_trailing_comments(item.node_id())));
-        if self.has_comment_hook() && !multiline && quoted_argument.is_none() {
+        if self.reports_starts() && !multiline && quoted_argument.is_none() {
             self.print_hooked_arguments(span, arguments, ctx);
-        } else if !multiline && quoted_argument.is_none() && !self.reports_starts() {
+        } else if !multiline && quoted_argument.is_none() {
             // The scan above ruled out comments on each argument. Spread and parentheses
             // can have comments on the inner expression. JSX and assignments (including
             // those inside yield) have their own printing or precedence rules.

@@ -1100,3 +1100,14 @@ fn a_directive_statement_maps_its_string() {
         .collect();
     assert!(has_mapping(&tokens, pos(1, 0), pos(1, 0)), "the directive maps at its string");
 }
+
+/// `source_map_nodes_only` changes the map and not the code.
+#[test]
+fn nodes_only_prints_the_same_arguments() {
+    for source in ["f(a, b);\n", "new C(a, ...b);\n", "f(a, () => {}, [b, c]);\n"] {
+        let allocator = Allocator::default();
+        let program = Source::from_str(source, SourceType::mjs(), &allocator).parse().program;
+        let options = CodegenOptions { source_map_nodes_only: true, ..default_options() };
+        assert_eq!(Codegen::new().with_options(options).build(&program).code, source);
+    }
+}

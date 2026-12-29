@@ -1,5 +1,7 @@
 use oxc_allocator::Allocator;
-use oxc_formatter::{ExpressionLayout, ExpressionRoot, JsEmbeddedIn, JsFormatOptions, JsRoot};
+use oxc_formatter::{
+    ExpressionLayout, ExpressionRoot, HostSequence, JsEmbeddedIn, JsFormatOptions, JsRoot,
+};
 use oxc_formatter_core::{Document, FormatSession, InputKind, PrintWidth, PrinterOptions};
 use oxc_span::SourceType;
 
@@ -11,7 +13,8 @@ fn format_expression(code: &str, without_parent: bool) -> String {
         tailwind_classes: false,
         ends_at_double_brace: false,
         reads_as_statements: false,
-        in_parens: false,
+        sequence: HostSequence::Code,
+        regex_start_in_parens: false,
         in_jsx_braces: false,
         host_suffix: 0,
         without_parent,

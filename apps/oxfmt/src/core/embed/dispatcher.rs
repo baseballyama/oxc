@@ -8,13 +8,17 @@ use std::sync::{Arc, OnceLock};
 
 use tracing::{debug, debug_span};
 
+use oxc_allocator::ArenaVec;
 use oxc_formatter::{
     CssInJsTemplate, ExpressionLayout, ExpressionRoot, HostSequence, HtmlInJsTemplate,
     JsEmbeddedIn, JsFormatOptions, JsRoot, JsxMarkup, MarkdownInJsTemplate, ParamsParens,
-    ProgramLayout, ProgramSemicolons, QuoteStyle,
+    ProgramLayout, ProgramSemicolons, QuoteStyle, SortImportsOptions,
 };
+#[cfg(not(feature = "napi"))]
+use oxc_formatter_core::TailwindSorter;
 use oxc_formatter_core::{
-    DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatDispatcher, FormatSession,
+    DispatchRequest, DispatchResponse, EmbeddedError, EmbeddedIr, FormatDispatcher, FormatElement,
+    FormatSession,
 };
 use oxc_formatter_core::{FormatOptions, PrinterOptions};
 use oxc_formatter_css::{CssEmbeddedIn, CssFormatOptions, CssVariant};
@@ -31,7 +35,8 @@ use oxc_formatter_yaml::YamlFormatOptions;
 
 use super::jsdoc_fence::XxxInJsdocFence;
 use crate::core::{
-    language::{Route, route_embedded},
+    host::{HostFormatters, HostedLanguage},
+    language::{Language, Route, route_embedded},
     options::{
         ValidatedOptions, to_oxc_formatter, to_oxc_formatter_css, to_oxc_formatter_graphql,
         to_oxc_formatter_htmlish, to_oxc_formatter_json, to_oxc_formatter_markdown,
@@ -70,6 +75,10 @@ pub struct ResolvedDispatchConfig {
     markdown: OnceLock<MarkdownFormatOptions>,
     toml: OnceLock<TomlFormatOptions>,
     htmlish: OnceLock<HtmlishFormatOptions>,
+    /// The root's path, which the options of a host formatter carry as `filepath`.
+    path: std::path::PathBuf,
+    /// The host formatters, for the parts in a language one serves.
+    hosts: HostFormatters,
     /// The options handed to Prettier; see [`PrettierOptions`].
     #[cfg(feature = "napi")]
     prettier: PrettierOptions,
@@ -93,7 +102,12 @@ struct PrettierOptions {
 
 impl ResolvedDispatchConfig {
     /// Private so [`Self::for_root`] stays the only construction recipe.
-    fn new(config: Arc<FormatConfig>, validated: Arc<ValidatedOptions>) -> Self {
+    fn new(
+        config: Arc<FormatConfig>,
+        validated: Arc<ValidatedOptions>,
+        path: std::path::PathBuf,
+        hosts: HostFormatters,
+    ) -> Self {
         Self {
             config,
             validated,
@@ -106,26 +120,26 @@ impl ResolvedDispatchConfig {
             markdown: OnceLock::new(),
             toml: OnceLock::new(),
             htmlish: OnceLock::new(),
+            path,
+            hosts,
             #[cfg(feature = "napi")]
             prettier: PrettierOptions::default(),
         }
     }
 
     /// The one construction recipe for a root formatter run at `path`:
-    /// [`Self::new`] plus the napi-only path recording
-    /// (the pure build has no JS-side consumers, so `path` goes unused there).
+    /// [`Self::new`] plus the napi-only path recording.
     /// `validated` is the config-resolution gate's artifacts (`options::validate`),
     /// carried from resolution so they never get re-derived (or re-fail) here.
     pub fn for_root(
         config: Arc<FormatConfig>,
         validated: Arc<ValidatedOptions>,
         path: &std::path::Path,
+        hosts: HostFormatters,
     ) -> Arc<Self> {
-        let dispatch_config = Self::new(config, validated);
+        let dispatch_config = Self::new(config, validated, path.to_path_buf(), hosts);
         #[cfg(feature = "napi")]
         let dispatch_config = dispatch_config.with_path(path.to_path_buf());
-        #[cfg(not(feature = "napi"))]
-        let _ = path;
         Arc::new(dispatch_config)
     }
 
@@ -136,24 +150,28 @@ impl ResolvedDispatchConfig {
         self.config.is_embedded_formatting_enabled()
     }
 
+    /// Whether a root collects Tailwind CSS classes: only when something sorts them, since
+    /// collecting normalizes their whitespace.
+    fn collects_tailwind(&self) -> bool {
+        cfg!(feature = "napi") || self.hosts.tailwind_sorter().is_some()
+    }
+
+    fn javascript(&self, sort_imports: Option<SortImportsOptions>) -> JsFormatOptions {
+        let mut options = to_oxc_formatter(&self.config, self.validated.core, sort_imports);
+        if !self.collects_tailwind() {
+            options.sort_tailwindcss = None;
+        }
+        options
+    }
+
     pub fn js_options(&self) -> JsFormatOptions {
-        self.js
-            .get_or_init(|| {
-                to_oxc_formatter(
-                    &self.config,
-                    self.validated.core,
-                    self.validated.sort_imports.clone(),
-                )
-            })
-            .clone()
+        self.js.get_or_init(|| self.javascript(self.validated.sort_imports.clone())).clone()
     }
 
     /// Cloned once per fragment, so the import sorting options are left out:
     /// a fragment has no import, and they are the costly part to clone.
     pub fn js_fragment_options(&self) -> JsFormatOptions {
-        self.js_fragment
-            .get_or_init(|| to_oxc_formatter(&self.config, self.validated.core, None))
-            .clone()
+        self.js_fragment.get_or_init(|| self.javascript(None)).clone()
     }
 
     pub fn graphql_options(&self) -> GraphqlFormatOptions {
@@ -166,7 +184,10 @@ impl ResolvedDispatchConfig {
             CssVariant::Scss => &self.css[1],
             CssVariant::Less => &self.css[2],
         };
-        *cell.get_or_init(|| to_oxc_formatter_css(&self.config, self.validated.core, variant))
+        *cell.get_or_init(|| CssFormatOptions {
+            sort_tailwindcss: self.collects_tailwind() && self.is_tailwind_enabled(),
+            ..to_oxc_formatter_css(&self.config, self.validated.core, variant)
+        })
     }
 
     pub fn yaml_options(&self) -> YamlFormatOptions {
@@ -192,8 +213,13 @@ impl ResolvedDispatchConfig {
     }
 
     pub fn htmlish_options(&self, variant: HtmlishVariant) -> HtmlishFormatOptions {
-        let options =
-            self.htmlish.get_or_init(|| to_oxc_formatter_htmlish(&self.config, &self.validated));
+        let options = self.htmlish.get_or_init(|| {
+            let mut options = to_oxc_formatter_htmlish(&self.config, &self.validated);
+            if !self.collects_tailwind() {
+                options.sort_tailwindcss = None;
+            }
+            options
+        });
         HtmlishFormatOptions { variant, ..options.clone() }
     }
 
@@ -203,9 +229,37 @@ impl ResolvedDispatchConfig {
     pub fn print_options(&self) -> PrinterOptions {
         self.validated.core.as_print_options()
     }
+
+    /// The single Tailwind predicate, same pattern as
+    /// [`Self::is_embedded_formatting_enabled`]: every sorter-assembly site consults it
+    /// (the napi build's JS side, or the pure build's host sorter).
+    pub fn is_tailwind_enabled(&self) -> bool {
+        self.config.is_tailwind_enabled()
+    }
+
+    /// The host's Tailwind CSS sorter, when the configuration asks for sorting.
+    #[cfg(not(feature = "napi"))]
+    pub fn host_tailwind_sorter(&self) -> Option<TailwindSorter> {
+        if !self.is_tailwind_enabled() {
+            return None;
+        }
+        let sorter = Arc::clone(self.hosts.tailwind_sorter()?);
+        let options = crate::core::host::prettier_options(&self.config, &self.path);
+        Some(Arc::new(move |classes: Vec<String>| {
+            let count = classes.len();
+            let sorted = sorter.sort(&options, classes)?;
+            if sorted.len() != count {
+                return Err(format!(
+                    "the Tailwind CSS sorter gave {} lists for {count}",
+                    sorted.len()
+                ));
+            }
+            Ok(sorted)
+        }))
+    }
 }
 
-/// Napi-only methods: the [`PrettierOptions`] accessors and the Tailwind predicate.
+/// Napi-only methods: the [`PrettierOptions`] accessors.
 #[cfg(feature = "napi")]
 impl ResolvedDispatchConfig {
     /// Sets the host file path for `filepath` injection into [`Self::prettier_options`];
@@ -213,13 +267,6 @@ impl ResolvedDispatchConfig {
     fn with_path(mut self, path: std::path::PathBuf) -> Self {
         self.prettier.path = path;
         self
-    }
-
-    /// The single Tailwind predicate, same pattern as
-    /// [`Self::is_embedded_formatting_enabled`]: every sorter-assembly site consults it
-    /// (the sorter is napi-only; the pure build has no JS-side class order source).
-    pub fn is_tailwind_enabled(&self) -> bool {
-        self.config.is_tailwind_enabled()
     }
 
     /// [`Self::prettier_options`] for one `language`: its parser, plus the payload of the plugin it needs.
@@ -264,6 +311,11 @@ pub fn build_dispatcher(
 ) -> FormatDispatcher {
     into_dispatcher(move |session, request| {
         let text = request.text;
+        if let Some(hosted) =
+            Language::from_embedded(request.language).and_then(|it| dispatch_config.hosts.get(it))
+        {
+            return Ok(format_hosted(&hosted, &dispatch_config, session, &request));
+        }
         match route_embedded(request.language) {
             Route::Native(language) => {
                 Ok(format_native(&language, || match language {
@@ -419,6 +471,37 @@ pub fn build_dispatcher(
             }
         }
     })
+}
+
+/// Formats a part with the host formatter of its language; one it fails to format stays as-is.
+fn format_hosted<'a>(
+    hosted: &HostedLanguage,
+    dispatch_config: &ResolvedDispatchConfig,
+    session: &FormatSession<'a>,
+    request: &DispatchRequest<'a, '_>,
+) -> DispatchResponse<'a> {
+    // A part's scripts format without the options for a whole file's
+    let javascript = JsFormatOptions { jsdoc: None, ..dispatch_config.js_fragment_options() };
+    let formatted =
+        hosted.format(request.text, &dispatch_config.path, &dispatch_config.config, &javascript);
+    match formatted {
+        Ok(code) => {
+            let allocator = session.allocator();
+            let code = allocator.alloc_str(code.trim_end_matches('\n'));
+            let mut ir = ArenaVec::new_in(&allocator);
+            if !code.is_empty() {
+                ir.push(FormatElement::text(code, dispatch_config.validated.core.indent_width));
+            }
+            DispatchResponse::Formatted(EmbeddedIr { ir })
+        }
+        Err(error) => {
+            debug!(
+                "The host formatter of '{}' failed, part stays as-is: {error}",
+                request.language
+            );
+            DispatchResponse::PreserveOriginal
+        }
+    }
 }
 
 /// Create a [`FormatDispatcher`] from a closure.
@@ -677,6 +760,8 @@ mod tests {
         Arc::new(ResolvedDispatchConfig::new(
             Arc::new(FormatConfig::default()),
             Arc::new(ValidatedOptions { core: CoreFormatOptions::default(), sort_imports: None }),
+            std::path::PathBuf::new(),
+            crate::core::host::HostFormatters::default(),
         ))
     }
 

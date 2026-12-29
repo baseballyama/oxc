@@ -5,13 +5,17 @@ use serde_json::Value;
 use oxc_formatter_core::LineWidth;
 
 use super::super::oxfmtrc::{
-    ArrowParensConfig, AstroCompressHtmlConfig, AstroConfig, AstroUserConfig,
-    EmbeddedLanguageFormattingConfig, EndOfLineConfig, FormatConfig,
+    ArrowParensConfig, EmbeddedLanguageFormattingConfig, EndOfLineConfig, FormatConfig,
     HtmlWhitespaceSensitivityConfig, ObjectWrapConfig, OperatorPositionConfig, ProseWrapConfig,
-    QuotePropsConfig, SvelteConfig, SvelteUserConfig, TrailingCommaConfig,
+    QuotePropsConfig, TrailingCommaConfig,
 };
 #[cfg(feature = "napi")]
-use super::super::support::PrettierLanguage;
+use super::super::{
+    oxfmtrc::{
+        AstroCompressHtmlConfig, AstroConfig, AstroUserConfig, SvelteConfig, SvelteUserConfig,
+    },
+    support::PrettierLanguage,
+};
 
 /// Build base Prettier-compatible options from a typed `FormatConfig`.
 ///
@@ -163,6 +167,7 @@ fn as_object_mut(opts: &mut Value) -> &mut serde_json::Map<String, Value> {
     opts.as_object_mut().expect("`to_prettier` returns `Value::Object`")
 }
 
+#[cfg(feature = "napi")]
 /// Inject `parser` key.
 /// Set explicitly to skip Prettier's parser inference.
 pub fn inject_parser(opts: &mut Value, parser_name: &str) {
@@ -212,6 +217,7 @@ pub fn inject_tailwind_plugin_payload(opts: &mut Value, config: &FormatConfig) {
     map.insert("_useTailwindPlugin".to_string(), Value::Number(1.into()));
 }
 
+#[cfg(feature = "napi")]
 /// Build the Prettier options JSON shared by the embedded callbacks and the Tailwind sorter:
 /// resolved config + `filepath` + the Tailwind plugin payload (which the JS-side sorter resolves the class order from).
 pub fn build_prettier_options(config: &FormatConfig, path: &Path) -> Value {
@@ -221,12 +227,12 @@ pub fn build_prettier_options(config: &FormatConfig, path: &Path) -> Value {
     prettier_options
 }
 
+#[cfg(feature = "napi")]
 /// Inject the payloads of the opt-in plugins `language` may need:
 /// `mdx`'s, for its ```svelte / ```astro code blocks.
 ///
 /// The single table for both whole files (`format_by_prettier`)
 /// and embedded parts through the Doc→IR fallback (`ResolvedDispatchConfig::prettier_options_for`).
-#[cfg(feature = "napi")]
 pub fn inject_opt_in_plugin_payloads(
     opts: &mut Value,
     language: PrettierLanguage,
@@ -238,6 +244,7 @@ pub fn inject_opt_in_plugin_payloads(
     }
 }
 
+#[cfg(feature = "napi")]
 /// Inject Svelte plugin keys derived from `config.svelte`.
 ///
 /// No-ops when `svelte` is disabled (unset or `false`), `Bool(true)` falls back to defaults.
@@ -266,6 +273,7 @@ fn inject_svelte_plugin_payload(opts: &mut Value, config: &FormatConfig) {
     map.insert("_useSveltePlugin".to_string(), Value::Number(1.into()));
 }
 
+#[cfg(feature = "napi")]
 /// Inject Astro plugin keys derived from `config.astro`.
 ///
 /// No-ops when `astro` is disabled (unset or `false`), `Bool(true)` falls back to defaults.

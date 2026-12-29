@@ -7,6 +7,7 @@ use oxc_formatter_css::CssVariant;
 use oxc_formatter_htmlish::HtmlishVariant;
 use oxc_formatter_json::JsonVariant;
 
+use super::host::HostedLanguage;
 use super::language::{Language, Route};
 
 /// Classify a file path into a [`FormatStrategy`].
@@ -66,6 +67,13 @@ pub fn classify_file(path: &Path) -> Option<FormatStrategy> {
     None
 }
 
+/// Whether `path` is a file that must never be formatted, whatever classified it.
+pub fn is_excluded(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| EXCLUDE_FILENAMES.contains(name))
+}
+
 /// Classify a file explicitly assigned to `language` (e.g. by `associations`), regardless of its name.
 ///
 /// Still `None` for excluded files (lock files), and in the pure Rust build for languages Prettier serves.
@@ -99,6 +107,8 @@ pub enum FormatStrategy {
     /// Files like `.prettierrc`: mirroring Prettier's yaml embed,
     /// formatted as JSON first, then as YAML if that fails.
     YamlRc,
+    /// Files a host formatter serves in place of oxfmt's own formatter or Prettier.
+    Host(HostedLanguage),
     /// Files formatted by delegating to Prettier.
     #[cfg(feature = "napi")]
     Prettier(PrettierLanguage),
@@ -111,6 +121,7 @@ impl FormatStrategy {
             Self::Native(language) => language.trace_label(),
             Self::PackageJson => "package_json",
             Self::YamlRc => "yaml_rc",
+            Self::Host(_) => "host",
             #[cfg(feature = "napi")]
             Self::Prettier(language) => language.parser(),
         }

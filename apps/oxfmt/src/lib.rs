@@ -2,10 +2,15 @@
 mod api;
 pub mod cli;
 mod core;
+pub mod document;
 #[cfg(feature = "napi")]
 mod prettier_compat;
 
-pub use core::oxfmtrc;
+pub use core::{
+    Language,
+    host::{HostConfigLoader, HostFormatter, HostFormatters, HostTailwindSorter, HostedFile},
+    oxfmtrc,
+};
 #[cfg(feature = "napi")]
 pub mod lsp;
 #[cfg(feature = "napi")]

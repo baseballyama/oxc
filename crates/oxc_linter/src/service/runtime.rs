@@ -966,6 +966,7 @@ impl Runtime {
                         } else {
                             me.linter.run_with_host_messages::<TIMINGS>(
                                 path,
+                                dep.source_text,
                                 context_sub_hosts,
                                 host_messages.unwrap_or_default(),
                                 allocator_guard,
@@ -1106,6 +1107,7 @@ impl Runtime {
                                 } else {
                                     me.linter.run_with_host_messages::<false>(
                                         path,
+                                        source_text,
                                         context_sub_hosts,
                                         host_messages.unwrap_or_default(),
                                         allocator_guard,

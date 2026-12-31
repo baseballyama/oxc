@@ -72,6 +72,14 @@ pub trait HostLinter: Send + Sync {
         Ok(())
     }
 
+    /// Drops the messages of the scripts that the rest of the file refutes, such as a value that
+    /// only the template reads. `messages` come from oxlint's own rules and JS plugins, with their
+    /// offsets in `source_text`.
+    fn review(&self, path: &Path, source_text: &str, messages: Vec<Message>) -> Vec<Message> {
+        let _ = (path, source_text);
+        messages
+    }
+
     /// Lints `file` with its rules. A message's severity is its rule's.
     fn lint(&self, file: &HostFile<'_>) -> Vec<Message>;
 }
@@ -144,16 +152,20 @@ impl fmt::Debug for HostPlugin {
 #[cfg(test)]
 mod tests {
     use std::{
-        path::Path,
+        path::{Path, PathBuf},
         sync::{Arc, Mutex},
     };
 
+    use oxc_allocator::Allocator;
+    use oxc_parser::Source;
+    use oxc_span::SourceType;
     use rustc_hash::FxHashMap;
 
     use super::{HostFile, HostLinter, HostPlugin, HostRule};
     use crate::{
-        AllowWarnDeny, ConfigStore, ConfigStoreBuilder, ExternalPluginStore, LintOptions, Linter,
-        Message, Oxlintrc, RuleCategory,
+        AllowWarnDeny, ConfigStore, ConfigStoreBuilder, ExternalPluginStore, LintOptions,
+        LintRunnerBuilder, LintServiceOptions, Linter, Message, Oxlintrc, RuleCategory,
+        RuntimeFileSystem, loader::JavaScriptSource,
     };
 
     /// Records the rules it is asked to run.
@@ -397,5 +409,79 @@ mod tests {
         assert!(error.contains("eslint/no-unused-vars rejects them"), "{error}");
         let error = build_strict(r#"{ "settings": { "svelte": {} } }"#).unwrap_err();
         assert!(error.contains("settings.svelte: bad"), "{error}");
+    }
+
+    /// Reads one script, and drops what oxlint finds at `dropped`.
+    struct Reviewer {
+        script: (u32, u32),
+        dropped: u32,
+    }
+
+    impl HostLinter for Reviewer {
+        fn scripts(&self, _: &Path, _: &str) -> Option<Vec<JavaScriptSource>> {
+            Some(vec![JavaScriptSource::partial(SourceType::mjs(), self.script.0, self.script.1)])
+        }
+
+        fn review(&self, _: &Path, _: &str, mut messages: Vec<Message>) -> Vec<Message> {
+            messages.retain(|message| message.span.start != self.dropped);
+            messages
+        }
+
+        fn lint(&self, _: &HostFile<'_>) -> Vec<Message> {
+            Vec::new()
+        }
+    }
+
+    struct InMemory(&'static str);
+
+    impl RuntimeFileSystem for InMemory {
+        fn read_source<'a>(
+            &self,
+            _: &Path,
+            source_type: SourceType,
+            allocator: &'a Allocator,
+        ) -> Result<Source<'a>, std::io::Error> {
+            Ok(Source::from_str(self.0, source_type, allocator))
+        }
+
+        fn write_file(&self, _: &Path, _: &str) -> Result<(), std::io::Error> {
+            Err(std::io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    #[test]
+    fn a_host_drops_a_message_of_a_script() {
+        const TEXT: &str = "<script>debugger; debugger;</script>";
+        let first = u32::try_from(TEXT.find("debugger").unwrap()).unwrap();
+        let second = u32::try_from(TEXT.rfind("debugger").unwrap()).unwrap();
+        let end = u32::try_from(TEXT.find("</script>").unwrap()).unwrap();
+        let host = Arc::new(HostPlugin {
+            name: "svelte".into(),
+            extensions: vec!["svelte".into()],
+            module_extensions: Vec::new(),
+            rules: Vec::new(),
+            builtin_rules: Vec::new(),
+            linter: Arc::new(Reviewer { script: (first, end), dropped: first }),
+        });
+        let mut store = ExternalPluginStore::new(false);
+        store.register_host_plugin(host);
+        let oxlintrc = Oxlintrc::from_string(r#"{ "rules": { "no-debugger": "error" } }"#).unwrap();
+        let config = ConfigStoreBuilder::from_oxlintrc(false, oxlintrc, None, &mut store, None)
+            .unwrap()
+            .build(&mut store)
+            .unwrap();
+        let linter = Linter::new(
+            LintOptions::default(),
+            ConfigStore::new(config, FxHashMap::default(), store),
+            None,
+        );
+        let runner = LintRunnerBuilder::new(LintServiceOptions::new(PathBuf::from("/")), linter)
+            .with_type_aware(false)
+            .build()
+            .unwrap();
+        let path = Path::new("/App.svelte");
+        let messages = runner.run_source(&[Arc::from(path.as_os_str())], &InMemory(TEXT)).unwrap();
+        let starts: Vec<u32> = messages.iter().map(|message| message.span.start).collect();
+        assert_eq!(starts, [second]);
     }
 }

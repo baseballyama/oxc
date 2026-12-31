@@ -435,6 +435,7 @@ impl Linter {
     ) -> (Vec<Message>, Option<DisableDirectives>) {
         self.run_sections::<TIMINGS>(
             path,
+            None,
             context_sub_hosts,
             Vec::new(),
             allocator,
@@ -445,10 +446,11 @@ impl Linter {
 
     /// [`Linter::run_with_disable_directives`], with the messages of the host that lints `path`
     /// ([`Linter::run_host`]): the directives of each script apply to those inside it, as to
-    /// oxlint's own.
+    /// oxlint's own. The host reviews the messages of the scripts ([`HostLinter::review`]).
     pub fn run_with_host_messages<'a, const TIMINGS: bool>(
         &self,
         path: &Path,
+        source_text: &str,
         context_sub_hosts: Vec<ContextSubHost<'a>>,
         host_messages: Vec<Message>,
         allocator: &'a Allocator,
@@ -457,6 +459,7 @@ impl Linter {
     ) -> (Vec<Message>, Option<DisableDirectives>) {
         self.run_sections::<TIMINGS>(
             path,
+            Some(source_text),
             context_sub_hosts,
             host_messages,
             allocator,
@@ -468,6 +471,7 @@ impl Linter {
     fn run_sections<'a, const TIMINGS: bool>(
         &self,
         path: &Path,
+        hosted_text: Option<&str>,
         context_sub_hosts: Vec<ContextSubHost<'a>>,
         host_messages: Vec<Message>,
         allocator: &'a Allocator,
@@ -662,6 +666,11 @@ impl Linter {
         }
 
         let mut diagnostics = ctx_host.take_diagnostics();
+        if let Some(source_text) = hosted_text
+            && let Some(host) = store.host_for(path)
+        {
+            diagnostics = host.linter.review(path, source_text, diagnostics);
+        }
         diagnostics.extend(host_messages);
         let disable_directives = if is_partial_loader_file {
             None
